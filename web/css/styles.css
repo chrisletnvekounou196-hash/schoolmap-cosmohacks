@@ -1,0 +1,45 @@
+/* Styles complémentaires à Tailwind : animations douces, barres et cartes. */
+
+.tab-panel {
+    animation: apparition 0.25s ease-out;
+}
+
+@keyframes apparition {
+    from { opacity: 0; transform: translateY(4px); }
+    to   { opacity: 1; transform: translateY(0); }
+}
+
+.barre-moyenne {
+    height: 8px;
+    border-radius: 999px;
+    background: #e2e8f0;
+    overflow: hidden;
+}
+
+.barre-moyenne > div {
+    height: 100%;
+    border-radius: 999px;
+    transition: width 0.4s ease;
+}
+
+.carte-matiere:hover {
+    transform: translateY(-2px);
+}
+
+.carte-matiere {
+    transition: transform 0.15s ease, box-shadow 0.15s ease;
+}
+
+.bloc-formule-selectionne {
+    outline: 3px solid #2563eb;
+    outline-offset: 2px;
+}
+
+select, input {
+    outline: none;
+}
+
+select:focus, input:focus {
+    border-color: #2563eb !important;
+    box-shadow: 0 0 0 3px rgba(37, 99, 235, 0.18);
+}

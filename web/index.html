@@ -1,0 +1,177 @@
+<!DOCTYPE html>
+<html lang="fr">
+<head>
+<meta charset="UTF-8">
+<meta name="viewport" content="width=device-width, initial-scale=1.0">
+<title>SchoolMap — Pilote tes moyennes</title>
+<script src="https://cdn.tailwindcss.com"></script>
+<script>
+  tailwind.config = {
+    theme: {
+      extend: {
+        colors: {
+          brand: {
+            50: '#eff6ff', 100: '#dbeafe', 200: '#bfdbfe', 300: '#93c5fd',
+            400: '#60a5fa', 500: '#3b82f6', 600: '#2563eb', 700: '#1d4ed8',
+            800: '#1e40af', 900: '#1e3a8a'
+          }
+        },
+        fontFamily: { sans: ['Inter', 'system-ui', 'sans-serif'] }
+      }
+    }
+  }
+</script>
+<link rel="preconnect" href="https://fonts.googleapis.com">
+<link href="https://fonts.googleapis.com/css2?family=Inter:wght@400;500;600;700;800&display=swap" rel="stylesheet">
+<link rel="stylesheet" href="/css/styles.css">
+</head>
+<body class="bg-slate-100 text-slate-800 font-sans min-h-screen">
+
+<!-- Écran de choix de la langue au premier lancement -->
+<div id="lang-choice-overlay" class="fixed inset-0 z-50 hidden items-center justify-center bg-slate-900/70 backdrop-blur-sm p-4">
+  <div class="bg-white rounded-3xl shadow-2xl max-w-md w-full p-8 text-center">
+    <div class="text-5xl mb-4">🎓</div>
+    <h1 class="text-2xl font-extrabold text-slate-800 mb-1">SchoolMap</h1>
+    <p class="text-sm text-slate-500 mb-6">Choose your language / Choisis ta langue</p>
+    <div class="grid grid-cols-2 gap-3">
+      <button type="button" data-action="choose-lang" data-lang="fr" class="py-3.5 rounded-2xl bg-brand-600 hover:bg-brand-700 text-white font-bold text-lg transition-colors">🇫🇷 Français</button>
+      <button type="button" data-action="choose-lang" data-lang="en" class="py-3.5 rounded-2xl bg-slate-200 hover:bg-slate-300 text-slate-800 font-bold text-lg transition-colors">🇬🇧 English</button>
+    </div>
+  </div>
+</div>
+
+<!-- Barre supérieure -->
+<header class="bg-white border-b border-slate-200 sticky top-0 z-40">
+  <div class="max-w-6xl mx-auto px-4 py-3 flex items-center justify-between gap-3">
+    <div class="flex items-center gap-3">
+      <span class="text-2xl">🎓</span>
+      <div>
+        <h1 class="text-lg font-extrabold leading-tight">SchoolMap</h1>
+        <p class="text-[11px] text-slate-500 leading-tight">Pilote tes moyennes</p>
+      </div>
+    </div>
+    <div class="flex items-center gap-2">
+      <button type="button" data-action="toggle-lang" class="px-3 py-1.5 rounded-lg bg-slate-100 hover:bg-slate-200 text-xs font-bold transition-colors" title="Changer de langue">FR | EN</button>
+      <button type="button" data-action="load-example" class="px-3 py-1.5 rounded-lg bg-emerald-600 hover:bg-emerald-700 text-white text-xs font-bold transition-colors">Charger un exemple</button>
+      <button type="button" data-action="reset-all" class="px-3 py-1.5 rounded-lg bg-slate-100 hover:bg-red-100 hover:text-red-600 text-xs font-bold transition-colors">Réinitialiser</button>
+    </div>
+  </div>
+</header>
+
+<!-- Choix trimestre / semestre -->
+<div class="max-w-6xl mx-auto px-4 mt-4">
+  <div id="periode-switcher" class="bg-white rounded-2xl border border-slate-200 p-3 flex flex-wrap items-center gap-3">
+    <span class="text-xs font-bold uppercase tracking-wide text-slate-500" data-i18n="Periode">Période</span>
+    <div class="flex gap-1.5" id="periode-boutons">
+      <button type="button" data-action="periode-org-trimestre" class="px-3 py-1.5 rounded-lg text-xs font-bold transition-colors bg-brand-600 text-white">Trimestre</button>
+      <button type="button" data-action="periode-org-semestre" class="px-3 py-1.5 rounded-lg text-xs font-bold transition-colors bg-slate-100 hover:bg-slate-200">Semestre</button>
+    </div>
+    <div class="flex gap-1.5" id="periode-codes"></div>
+  </div>
+</div>
+
+<nav class="max-w-6xl mx-auto px-4 mt-4" aria-label="Onglets principaux">
+  <div class="flex gap-1.5 flex-wrap" id="onglets">
+    <button type="button" data-action="tab" data-tab="dashboard" id="tab-btn-dashboard" class="px-4 py-2 rounded-t-xl text-sm font-bold transition-colors bg-brand-600 text-white">Tableau de bord</button>
+    <button type="button" data-action="tab" data-tab="grades" id="tab-btn-grades" class="px-4 py-2 rounded-t-xl text-sm font-bold transition-colors bg-slate-200 hover:bg-slate-300">Saisie par matière</button>
+    <button type="button" data-action="tab" data-tab="formula" id="tab-btn-formula" class="px-4 py-2 rounded-t-xl text-sm font-bold transition-colors bg-slate-200 hover:bg-slate-300">Formule et matières</button>
+    <button type="button" data-action="tab" data-tab="calendar" id="tab-btn-calendar" class="px-4 py-2 rounded-t-xl text-sm font-bold transition-colors bg-slate-200 hover:bg-slate-300">Calendrier</button>
+    <button type="button" data-action="tab" data-tab="charts" id="tab-btn-charts" class="px-4 py-2 rounded-t-xl text-sm font-bold transition-colors bg-slate-200 hover:bg-slate-300">Graphiques</button>
+    <button type="button" data-action="tab" data-tab="forecast" id="tab-btn-forecast" class="px-4 py-2 rounded-t-xl text-sm font-bold transition-colors bg-slate-200 hover:bg-slate-300">Prévisions</button>
+    <button type="button" data-action="tab" data-tab="settings" id="tab-btn-settings" class="px-4 py-2 rounded-t-xl text-sm font-bold transition-colors bg-slate-200 hover:bg-slate-300">Réglages</button>
+  </div>
+</nav>
+
+<main class="max-w-6xl mx-auto px-4 pb-16">
+  <!-- Tableau de bord -->
+  <section id="tab-dashboard" class="tab-panel bg-white rounded-b-2xl rounded-tr-2xl border border-slate-200 p-5 sm:p-6">
+    <div class="grid grid-cols-1 sm:grid-cols-3 gap-4 mb-6">
+      <div class="bg-brand-50 border border-brand-100 rounded-2xl p-4">
+        <span class="block text-[10px] font-bold uppercase tracking-wider text-brand-700" data-i18n="Moyenne generale">Moyenne générale</span>
+        <span id="kpi-general" class="text-3xl font-extrabold text-brand-700">-- / 20</span>
+      </div>
+      <div class="bg-emerald-50 border border-emerald-100 rounded-2xl p-4">
+        <span class="block text-[10px] font-bold uppercase tracking-wider text-emerald-700" data-i18n="Objectif general">Objectif général</span>
+        <span id="kpi-objectif" class="text-3xl font-extrabold text-emerald-700">-- / 20</span>
+      </div>
+      <div class="bg-slate-50 border border-slate-200 rounded-2xl p-4">
+        <span class="block text-[10px] font-bold uppercase tracking-wider text-slate-600" data-i18n="Prochaine evaluation">Prochaine évaluation</span>
+        <span id="kpi-next-eval" class="text-sm font-bold text-slate-700 block mt-1">—</span>
+      </div>
+    </div>
+    <h2 class="text-base font-extrabold mb-3" data-i18n="Vue par matiere">Vue par matière</h2>
+    <div id="subjects-overview" class="grid grid-cols-1 sm:grid-cols-2 lg:grid-cols-3 gap-4"></div>
+    <div id="dashboard-empty" class="hidden text-center text-slate-500 py-10">
+      <p class="text-4xl mb-3">📚</p>
+      <p class="font-bold" data-i18n="Aucune note pour le moment">Aucune note pour le moment</p>
+      <p class="text-sm mt-1" data-i18n="Charge un exemple ou saisis tes premieres notes dans Saisie par matiere">Charge un exemple ou saisis tes premières notes dans « Saisie par matière ».</p>
+    </div>
+  </section>
+
+  <!-- Saisie par matière -->
+  <section id="tab-grades" class="tab-panel hidden bg-white rounded-b-2xl rounded-tr-2xl border border-slate-200 p-5 sm:p-6">
+    <div class="grid grid-cols-1 lg:grid-cols-3 gap-6">
+      <form id="grade-form" class="bg-slate-50 border border-slate-200 rounded-2xl p-4 h-fit">
+        <h2 class="font-extrabold mb-3" data-i18n="Nouvelle note">Nouvelle note</h2>
+        <label class="block text-xs font-bold text-slate-600 mb-1" for="grade-subject" data-i18n="Matiere">Matière</label>
+        <select id="grade-subject" class="w-full rounded-xl border border-slate-300 px-3 py-2 mb-3 bg-white"></select>
+        <label class="block text-xs font-bold text-slate-600 mb-1" for="grade-type" data-i18n="Type d evaluation">Type d'évaluation</label>
+        <select id="grade-type" class="w-full rounded-xl border border-slate-300 px-3 py-2 mb-3 bg-white"></select>
+        <label class="block text-xs font-bold text-slate-600 mb-1" for="grade-value" data-i18n="Note sur 20">Note sur 20</label>
+        <input id="grade-value" type="number" min="0" max="20" step="0.25" required class="w-full rounded-xl border border-slate-300 px-3 py-2 mb-4" placeholder="Ex : 14,5">
+        <button type="submit" class="w-full py-2.5 rounded-xl bg-brand-600 hover:bg-brand-700 text-white font-bold transition-colors" data-i18n="Enregistrer la note">Enregistrer la note</button>
+      </form>
+      <div id="grade-detail" class="lg:col-span-2"></div>
+    </div>
+  </section>
+
+  <!-- Formule et matières -->
+  <section id="tab-formula" class="tab-panel hidden bg-white rounded-b-2xl rounded-tr-2xl border border-slate-200 p-5 sm:p-6">
+    <div id="formula-builder"></div>
+    <hr class="my-6 border-slate-200">
+    <div id="subjects-manager"></div>
+  </section>
+
+  <!-- Calendrier -->
+  <section id="tab-calendar" class="tab-panel hidden bg-white rounded-b-2xl rounded-tr-2xl border border-slate-200 p-5 sm:p-6">
+    <div id="calendar-view"></div>
+  </section>
+
+  <!-- Graphiques -->
+  <section id="tab-charts" class="tab-panel hidden bg-white rounded-b-2xl rounded-tr-2xl border border-slate-200 p-5 sm:p-6">
+    <div id="charts-view"></div>
+  </section>
+
+  <!-- Prévisions -->
+  <section id="tab-forecast" class="tab-panel hidden bg-white rounded-b-2xl rounded-tr-2xl border border-slate-200 p-5 sm:p-6">
+    <div id="forecast-view"></div>
+  </section>
+
+  <!-- Réglages -->
+  <section id="tab-settings" class="tab-panel hidden bg-white rounded-b-2xl rounded-tr-2xl border border-slate-200 p-5 sm:p-6">
+    <div id="settings-view"></div>
+  </section>
+</main>
+
+<footer class="max-w-6xl mx-auto px-4 pb-8 text-center text-xs text-slate-400">
+  <p>SchoolMap — Cosmo Hacks 2026 · Vos données restent dans votre navigateur de session.</p>
+</footer>
+
+<!-- Boîte de confirmation -->
+<div id="confirm-modal" class="fixed inset-0 z-50 hidden items-center justify-center bg-slate-900/60 backdrop-blur-sm p-4">
+  <div class="bg-white rounded-3xl shadow-2xl max-w-sm w-full p-6">
+    <h3 id="confirm-title" class="text-lg font-extrabold mb-2">Confirmation</h3>
+    <p id="confirm-text" class="text-sm text-slate-600 mb-5"></p>
+    <div class="flex gap-2 justify-end">
+      <button type="button" id="confirm-cancel" class="px-4 py-2 rounded-xl bg-slate-100 hover:bg-slate-200 font-bold text-sm transition-colors">Annuler</button>
+      <button type="button" id="confirm-ok" class="px-4 py-2 rounded-xl bg-brand-600 hover:bg-brand-700 text-white font-bold text-sm transition-colors">Confirmer</button>
+    </div>
+  </div>
+</div>
+
+<!-- Toast -->
+<div id="toast" class="fixed bottom-5 left-1/2 -translate-x-1/2 z-50 hidden bg-slate-800 text-white text-sm font-bold px-4 py-2.5 rounded-xl shadow-xl"></div>
+
+<script type="module" src="/js/main.js"></script>
+</body>
+</html>
