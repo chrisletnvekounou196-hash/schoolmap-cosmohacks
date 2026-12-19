@@ -8,18 +8,17 @@ L'IA a principalement servi d'**outil de développement assisté** : génératio
 
 ## Ce que l'IA a fait concrètement
 
-- **Code JavaScript et interface (rôle principal)** : proposition de modules pour le tableau de bord, la saisie des notes, l'éditeur de formule par blocs, le calendrier, les graphiques, les prévisions et les réglages ; mise en forme Tailwind ; dictionnaire de traductions FR/EN et logique d'affichage bilingue.
-- **Python (soutien secondaire)** : relecture et suggestions sur le moteur de calcul (`app/formules.py`, `app/analyse.py`), la normalisation des périodes trimestre/semestre et la structure des tests unitaires.
+- **Code JavaScript et interface (rôle principal)** : modules d'affichage (tableau de bord, prévisions, saisie par matière, aperçu global, calendrier de révisions, graphiques Chart.js, simulateur What-If, assistant de démarrage, éditeur de formule par blocs), thème Tailwind/Lucide, dictionnaire de traductions FR/EN avec retraduction du contenu dynamique.
+- **Python et noyau C (soutien secondaire)** : relecture et suggestions sur le parseur d'expressions et le solveur par dichotomie, la gestion des périodes trimestre/semestre, l'isolation des sessions par visiteur et la sauvegarde avant chargement d'un exemple.
 - **Structure et documentation** : aide à structurer le dépôt, rédaction assistée du `README.md` et de ce fichier, reformulation de messages d'interface.
 
 ## Ce que l'équipe a fait elle-même
 
 - Définition du problème, des utilisateurs cibles et du périmètre fonctionnel.
-- Choix des règles de calcul (formule par défaut, pondération 60/40, valeur coefficientée = moyenne × coefficient, moyenne générale pondérée).
-- Validation manuelle de chaque fonctionnalité dans le navigateur et décision des correctifs à appliquer.
-- Choix de garder un code enregistré visible et protégé contre les pertes silencieuses dans l'éditeur de formule.
+- Choix des règles de calcul (formule par défaut adaptée aux notes manquantes, pondération examen, valeur coefficientée = moyenne × coefficient, plafond 18/20 des devoirs de Français/Histoire-Géographie/Philosophie/EPS avec report, mode sauvetage).
+- Validation manuelle de chaque fonctionnalité dans le navigateur et décision des correctifs à appliquer (formule active visible en permanence, protection du brouillon non enregistré, moyenne coefficientée affichée à côté de la moyenne isolée).
 - Préparation de la démonstration et réponses aux questions du jury.
 
 ## Engagement de l'équipe
 
-Chaque membre du projet sait expliquer l'architecture, le fonctionnement du moteur de calcul et le rôle de chaque fichier, et peut reproduire les étapes de construction sans l'IA. Aucun code préexistant d'un ancien dépôt n'a été importé tel quel : cette version a été reconstruite dans ce dépôt pendant la fenêtre officielle de l'événement, par étapes commitées lisibles.
+Chaque membre du projet sait expliquer l'architecture, le fonctionnement du moteur de calcul (Python + noyau C avec repli Python) et le rôle de chaque fichier, et peut reproduire les étapes de construction sans l'IA. Ce dépôt a été reconstruit pendant la fenêtre officielle de l'événement, par étapes commitées lisibles, pour présenter un code propre et explicable à l'oral en anglais.

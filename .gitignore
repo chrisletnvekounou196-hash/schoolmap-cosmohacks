@@ -1,5 +1,20 @@
-__pycache__/
-*.pyc
-.donnees/
+# Donnees locales de l'installation (ne pas versionner)
+donnees/etat.json
+donnees/sauvegarde.json
 donnees/sessions/
-.env
+
+# Python
+__pycache__/
+*.py[cod]
+
+# Artefacts C compiles (regenerables via c/build_c.bat)
+c/core.dll
+c/moteur_cli.exe
+c/tests/test_noyau.exe
+
+# Editeur et divers
+.vscode/
+*.log
+.DS_Store
+# Environnements virtuels Python
+.venv/

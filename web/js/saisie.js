@@ -1,8 +1,5 @@
-/* Saisie par matière : sélection de la matière, carte détaillée avec
-   moyenne isolée, valeur coefficientée et liste des notes. */
-
 import { COLOR_PRESETS } from './constantes.js';
-import { escapeHtml } from './utilitaires.js';
+import { escapeHtml, noteDansPeriodeActive } from './utilitaires.js';
 import { getVariableLabel } from './formule.js';
 
 export function afficherSaisieMatiere(etat, analyse, matiereSelectionneeId) {
@@ -13,7 +10,7 @@ export function afficherSaisieMatiere(etat, analyse, matiereSelectionneeId) {
 
     const typeSelect = document.getElementById('grade-type');
     const prevSelection = typeSelect.value;
-    const nonInterroKeys = [...analyse.parametres.devoirs, ...analyse.parametres.examens, ...analyse.parametres.extras];
+    const nonInterroKeys = [...analyse.parametres.devoirs, ...analyse.parametres.extras];
 
     typeSelect.innerHTML = [
         `<option value="interro">Interrogation (nombre libre)</option>`,
@@ -24,62 +21,45 @@ export function afficherSaisieMatiere(etat, analyse, matiereSelectionneeId) {
         typeSelect.value = prevSelection;
     }
 
-    rafraichirIndiceSaisie(etat, analyse, matiereSelectionneeId);
-}
+    rafraichirIndiceSaisie(etat);
 
-function couleurMatiere(index) {
-    return COLOR_PRESETS[index % COLOR_PRESETS.length].hex;
-}
+    const card = document.getElementById('isolated-subject-card');
+    const sub = etat.subjects.find(s => s.id === matiereSelectionneeId) || etat.subjects[0];
+    if (!sub) return;
 
-export function rafraichirIndiceSaisie(etat, analyse, matiereSelectionneeId) {
-    const detail = document.getElementById('grade-detail');
-    if (!detail) return;
+    const col = sub.color || COLOR_PRESETS[0];
+    const stats = analyse.statsParMatiere[sub.id];
 
-    const sub = etat.subjects.find(s => s.id === matiereSelectionneeId);
-    if (!sub) {
-        detail.innerHTML = `<p class="text-slate-500">Sélectionne une matière pour voir ses notes.</p>`;
-        return;
-    }
+    const evalCardsHtml = nonInterroKeys.map(k => {
+        const info = stats.evalMap[k] || { record: null, value: null };
+        return `
+            <div class="bg-slate-50 p-4 rounded-xl border border-slate-200 flex items-center justify-between">
+                <div>
+                    <span class="block text-xs font-extrabold text-navy-900">${getVariableLabel(k)}</span>
+                    <span class="text-[11px] text-slate-500">1 note max</span>
+                    <span class="subject-ink block text-lg font-extrabold mt-1" style="color: ${info.value !== null ? col.hex : '#cbd5e1'}">
+                        ${info.value !== null ? `${info.value.toFixed(2)} / 20` : 'Non saisi'}
+                    </span>
+                </div>
+                ${info.recordId ? `<button type="button" data-action="grade-remove" data-id="${info.recordId}" class="p-2 text-slate-400 hover:text-rose-600 rounded-lg" title="Supprimer"><i data-lucide="trash-2" class="w-4 h-4"></i></button>` : ''}
+            </div>
+        `;
+    }).join('');
 
-    const index = etat.subjects.indexOf(sub);
-    const col = { hex: couleurMatiere(index) };
-    const stats = analyse.statsParMatiere[sub.id] || {
-        average: null, interrogations: [], interroAvg: null, evalMap: {}, notes: [],
-    };
+    const interroRowsHtml = stats.interrogations.length > 0
+        ? stats.interrogations.map((g, index) => `
+            <div class="flex items-center justify-between bg-slate-50 px-3.5 py-2.5 rounded-xl border border-slate-200">
+                <div class="flex items-center gap-2.5">
+                    <span class="px-2.5 py-0.5 rounded-lg font-extrabold text-xs" style="background-color: ${col.badgeBg}; color: ${col.badgeText}">Interrogation ${index + 1}</span>
+                    <span class="font-extrabold text-sm text-navy-900">${Number(g.value).toFixed(2)} / 20</span>
+                </div>
+                <button type="button" data-action="grade-remove" data-id="${g.id}" class="p-1.5 text-slate-400 hover:text-rose-600 rounded-lg" title="Supprimer">
+                    <i data-lucide="trash-2" class="w-4 h-4"></i>
+                </button>
+            </div>
+        `).join('')
+        : `<p class="text-xs text-slate-500 italic bg-slate-50 p-3 rounded-xl border border-dashed border-slate-200">Aucune interrogation saisie en ${escapeHtml(sub.name)}.</p>`;
 
-    const evalCardsHtml = Object.entries(stats.evalMap || {})
-        .map(([cle, infos]) => {
-            if (cle === 'interro') return '';
-            const valeur = infos.value !== null && infos.value !== undefined
-                ? Number(infos.value).toFixed(2) + ' / 20'
-                : '-- / 20';
-            return `
-            <div class="bg-slate-50 border border-slate-200 rounded-xl px-3.5 py-3 flex items-center justify-between">
-                <span class="text-sm font-bold text-slate-600">${escapeHtml(getVariableLabel(cle))}</span>
-                <span class="text-base font-extrabold">${valeur}</span>
-            </div>`;
-        })
-        .join('');
-
-    const interrosHtml = (stats.interrogations || []).map((n, i) => `
-        <span class="inline-flex items-center gap-1.5 bg-slate-100 border border-slate-200 rounded-full px-3 py-1 text-sm font-bold">
-            Interro ${i + 1} : ${Number(n.value).toFixed(2)}
-            <button type="button" data-action="delete-grade" data-id="${n.id}" class="text-red-500 hover:text-red-700 font-extrabold" title="Supprimer">×</button>
-        </span>`).join('');
-
-    const autresNotesHtml = (stats.notes || [])
-        .filter(n => n.type !== 'interro')
-        .map(n => `
-        <div class="flex items-center justify-between bg-slate-50 border border-slate-200 rounded-xl px-3.5 py-2.5">
-            <span class="text-sm font-bold">${escapeHtml(getVariableLabel(n.type))}</span>
-            <span class="flex items-center gap-2">
-                <span class="font-extrabold">${Number(n.value).toFixed(2)} / 20</span>
-                <button type="button" data-action="delete-grade" data-id="${n.id}" class="text-red-500 hover:text-red-700 font-extrabold" title="Supprimer">×</button>
-            </span>
-        </div>`).join('');
-
-    const card = document.createElement('div');
-    card.className = 'rounded-3xl overflow-hidden border border-slate-200 shadow-sm';
     card.innerHTML = `
         <div class="px-5 py-4 text-white flex flex-col sm:flex-row sm:items-center justify-between gap-3" style="background-color: ${col.hex}">
             <div>
@@ -91,12 +71,12 @@ export function rafraichirIndiceSaisie(etat, analyse, matiereSelectionneeId) {
             <div class="bg-black/20 px-4 py-2.5 rounded-2xl flex items-center gap-3 shrink-0">
                 <div class="text-right">
                     <span class="block text-[10px] font-bold uppercase tracking-wider opacity-85">Moyenne</span>
-                    <span class="text-2xl font-extrabold">${stats.average !== null && stats.average !== undefined ? Number(stats.average).toFixed(2) + ' / 20' : '-- / 20'}</span>
+                    <span class="text-2xl font-extrabold">${stats.average !== null ? stats.average.toFixed(2) + ' / 20' : '-- / 20'}</span>
                 </div>
                 <div class="w-px self-stretch bg-white/25"></div>
                 <div class="text-right">
                     <span class="block text-[10px] font-bold uppercase tracking-wider opacity-85">Coefficientee</span>
-                    <span class="text-2xl font-extrabold">${stats.average !== null && stats.average !== undefined ? (Number(stats.average) * Number(sub.weight)).toFixed(2) + ' pts' : '-- pts'}</span>
+                    <span class="text-2xl font-extrabold">${stats.average !== null ? (stats.average * Number(sub.weight)).toFixed(2) + ' pts' : '-- pts'}</span>
                 </div>
             </div>
         </div>
@@ -106,25 +86,35 @@ export function rafraichirIndiceSaisie(etat, analyse, matiereSelectionneeId) {
                 ${evalCardsHtml}
             </div>
 
-            <div>
-                <h4 class="text-sm font-extrabold text-slate-700 mb-2">
-                    Interrogations (${stats.interrogations.length}) ${stats.interroAvg !== null ? `• Moyenne : ${Number(stats.interroAvg).toFixed(2)}/20` : ''}
+            <div class="space-y-2.5">
+                <h4 class="text-xs font-extrabold uppercase tracking-wider text-slate-600">
+                    Interrogations (${stats.interrogations.length}) ${stats.interroAvg !== null ? `• Moyenne : ${stats.interroAvg.toFixed(2)}/20` : ''}
                 </h4>
-                <div class="flex flex-wrap gap-2">
-                    ${interrosHtml || '<span class="text-sm text-slate-400">Aucune interrogation.</span>'}
-                </div>
-            </div>
-
-            <div>
-                <h4 class="text-sm font-extrabold text-slate-700 mb-2">Autres évaluations</h4>
                 <div class="space-y-2">
-                    ${autresNotesHtml || '<p class="text-sm text-slate-400">Aucune autre évaluation.</p>'}
+                    ${interroRowsHtml}
                 </div>
             </div>
-
-            ${stats.error ? `<p class="text-xs font-bold text-amber-600 bg-amber-50 border border-amber-200 rounded-xl px-3.5 py-2.5">Formule incomplète : ${escapeHtml(stats.error)}</p>` : ''}
         </div>
     `;
-    detail.innerHTML = '';
-    detail.appendChild(card);
+}
+
+export function rafraichirIndiceSaisie(etat) {
+    const subjectId = document.getElementById('grade-subject').value;
+    const type = document.getElementById('grade-type').value;
+    const notice = document.getElementById('grade-replace-notice');
+    const submitLabel = document.getElementById('grade-submit-text');
+
+    if (type !== 'interro') {
+        const existing = etat.grades.find(
+            g => g.subjectId === subjectId && g.type === type && noteDansPeriodeActive(g, etat)
+        );
+        if (existing) {
+            notice.classList.remove('hidden');
+            notice.textContent = `Une note existe deja pour ${getVariableLabel(type)} (${Number(existing.value).toFixed(2)}/20). Valider remplacera l'ancienne valeur.`;
+            submitLabel.textContent = `Remplacer ${getVariableLabel(type)}`;
+            return;
+        }
+    }
+    notice.classList.add('hidden');
+    submitLabel.textContent = 'Enregistrer la note';
 }

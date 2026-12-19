@@ -1,72 +1,88 @@
-/* Éditeur de formule : trois méthodes (modèle par défaut, pondération,
-   formule personnalisée), puis composition par blocs que l'utilisateur
-   peut réordonner, modifier ou supprimer avant validation. */
+import { deepClone, refreshIcons } from './utilitaires.js';
 
-import { deepClone, escapeHtml } from './utilitaires.js';
-import { EVAL_LABELS } from './constantes.js';
-
-/* -- Blocs de base ------------------------------------------------------- */
-
-const tokVar = cle => ({ type: 'var', var: cle });
-const tokOp = op => ({ type: 'op', op });
-const tokNum = valeur => ({ type: 'num', value: valeur });
-const tokLp = () => ({ type: 'lp' });
-const tokRp = () => ({ type: 'rp' });
+const VARIABLE_LABELS = {
+    interro: 'Moy. Interrogations',
+    exam: 'Examen',
+    tp: 'TP / Projet'
+};
 
 export function getDefaultFormulaTokens() {
     return [
-        tokLp(),
-        tokVar('interro'), tokOp('+'),
-        tokVar('devoir1'), tokOp('+'),
-        tokVar('devoir2'),
-        tokRp(),
-        tokOp('/'), tokNum(3),
+        { type: 'paren', value: '(' },
+        { type: 'paren', value: '(' },
+        { type: 'var', value: 'interro' },
+        { type: 'op', value: '+' },
+        { type: 'var', value: 'devoir1' },
+        { type: 'paren', value: ')' },
+        { type: 'op', value: '÷' },
+        { type: 'num', value: 2 },
+        { type: 'op', value: '+' },
+        { type: 'var', value: 'devoir2' },
+        { type: 'paren', value: ')' },
+        { type: 'op', value: '÷' },
+        { type: 'num', value: 2 }
     ];
 }
 
 export function getWeightedExamTokens() {
     return [
-        tokLp(),
-        tokLp(),
-        tokVar('interro'), tokOp('+'),
-        tokVar('devoir1'), tokOp('+'),
-        tokVar('devoir2'),
-        tokRp(),
-        tokOp('/'), tokNum(3),
-        tokRp(),
-        tokOp('*'), tokNum(0.6),
-        tokOp('+'),
-        tokVar('examen'), tokOp('*'), tokNum(0.4),
+        { type: 'var', value: 'interro' },
+        { type: 'op', value: '×' },
+        { type: 'num', value: 0.4 },
+        { type: 'op', value: '+' },
+        { type: 'var', value: 'exam' },
+        { type: 'op', value: '×' },
+        { type: 'num', value: 0.6 }
     ];
 }
 
 export function getCustomStarterTokens() {
     return [
-        tokLp(),
-        tokVar('interro'), tokOp('+'),
-        tokVar('devoir1'),
-        tokRp(),
-        tokOp('/'), tokNum(2),
+        { type: 'paren', value: '(' },
+        { type: 'var', value: 'interro' },
+        { type: 'op', value: '+' },
+        { type: 'var', value: 'devoir1' },
+        { type: 'paren', value: ')' },
+        { type: 'op', value: '÷' },
+        { type: 'num', value: 2 }
     ];
 }
 
-export function getVariableLabel(cle) {
-    return EVAL_LABELS[cle] || cle;
+export function getVariableLabel(code) {
+    if (VARIABLE_LABELS[code]) return VARIABLE_LABELS[code];
+    const match = /^devoir(\d+)$/.exec(code);
+    if (match) return `Devoir ${match[1]}`;
+    return code;
 }
 
-/* -- Brouillon d'édition -------------------------------------------------- */
+export function getNextDevoirCode(tokens) {
+    let maxIndex = 0;
+    tokens.forEach(tok => {
+        if (tok.type === 'var') {
+            const match = /^devoir(\d+)$/.exec(tok.value);
+            if (match) {
+                const num = parseInt(match[1], 10);
+                if (num > maxIndex) maxIndex = num;
+            }
+        }
+    });
+    return `devoir${maxIndex + 1}`;
+}
 
-export const formulaDraft = { tokens: [], selectedIndex: null };
-let brouillonPreset = 'default';
-let brouillonPersonnalise = false;
+export const formulaDraft = {
+    tokens: getDefaultFormulaTokens(),
+    selectedIndex: null
+};
+export let brouillonPreset = 'default';
+export let brouillonPersonnalise = false;
 
-/* Formule réellement enregistrée (état serveur), distincte du brouillon
-   en cours d'édition : sert à afficher en permanence la formule active. */
+/* Formule reellement enregistree (etat serveur), distincte du brouillon
+   en cours d'edition : sert a afficher en permanence la formule active. */
 let formuleEnregistree = { tokens: null, preset: 'default' };
 
-/* Type déduit des blocs eux-mêmes, pas du preset mémorisé : une formule
-   modifiée à la main depuis le modèle par défaut est bien une formule
-   personnalisée, même si son preset enregistré vaut encore « default ». */
+/* Type deduit des blocs eux-memes, pas du preset memorise : une formule
+   modifiee a la main depuis le modele par defaut est bien une formule
+   personnalisee, meme si son preset enregistre vaut encore "default". */
 function typeDeFormule(tokens) {
     const texte = JSON.stringify(tokens || []);
     if (texte === JSON.stringify(getDefaultFormulaTokens())) return 'default';
@@ -87,7 +103,7 @@ export function syncDraftFromState(etat) {
     brouillonPersonnalise = Boolean(etat.isCustomFormula);
     formuleEnregistree = {
         tokens: deepClone(etat.formulaTokens || []),
-        preset: brouillonPreset,
+        preset: brouillonPreset
     };
 }
 
@@ -115,8 +131,8 @@ export function choisirPreset(preset) {
         formulaDraft.tokens = getWeightedExamTokens();
         brouillonPersonnalise = true;
     } else if (formuleEnregistree.tokens && typeDeFormule(formuleEnregistree.tokens) === 'custom') {
-        /* Revenir sur « Créer ma formule » doit retrouver la formule
-           personnalisée déjà enregistrée, pas repartir du modèle vierge. */
+        // Revenir sur "Creer ma formule" doit retrouver la formule
+        // personnalisee deja enregistree, pas repartir du modele vierge.
         formulaDraft.tokens = deepClone(formuleEnregistree.tokens);
         brouillonPersonnalise = true;
     } else {
@@ -126,40 +142,19 @@ export function choisirPreset(preset) {
     renderFormulaBuilders();
 }
 
-export function setBrouillonPersonnalise(valeur) {
-    brouillonPersonnalise = Boolean(valeur);
+export function handleFormulaBlockValueClick(rawValue) {
+    const current = formulaDraft.tokens[formulaDraft.selectedIndex];
+    if (!current) return;
+    changeBlockValue(current.type === 'num' ? parseFloat(rawValue) : rawValue);
 }
 
-/* -- Rendu ---------------------------------------------------------------- */
-
-function tokenLabel(bloc) {
-    if (bloc.type === 'var') return getVariableLabel(bloc.var);
-    if (bloc.type === 'op') return bloc.op;
-    if (bloc.type === 'num') return String(bloc.value);
-    if (bloc.type === 'lp') return '(';
-    if (bloc.type === 'rp') return ')';
-    if (bloc.type === 'coef') return 'Coef ' + getVariableLabel(bloc.value);
-    return '?';
-}
-
-function tokenClasses(bloc, index) {
-    const base = 'px-3 py-2 rounded-xl border-2 text-sm font-extrabold transition-all select-none';
-    const selectionne = formulaDraft.selectedIndex === index
-        ? ' bloc-formule-selectionne' : '';
-    if (bloc.type === 'var') return `${base} bg-brand-600 text-white border-brand-600 cursor-pointer${selectionne}`;
-    if (bloc.type === 'op') return `${base} bg-slate-800 text-white border-slate-800 min-w-[2.5rem] text-center cursor-pointer${selectionne}`;
-    if (bloc.type === 'num') return `${base} bg-amber-100 text-amber-800 border-amber-300 cursor-pointer${selectionne}`;
-    if (bloc.type === 'lp' || bloc.type === 'rp') return `${base} bg-white text-slate-700 border-slate-300 cursor-pointer${selectionne}`;
-    return `${base} bg-violet-100 text-violet-800 border-violet-300 cursor-pointer${selectionne}`;
-}
-
-export function renderFormulaBuilders() {
-    const container = document.getElementById('formula-builder');
+export function renderFormulaBuilderIn(targetId) {
+    const container = document.getElementById(targetId);
     if (!container) return;
 
     const nextDevoirKey = getNextDevoirCode(formulaDraft.tokens);
     const nextDevoirLabel = getVariableLabel(nextDevoirKey);
-    /* Statut explicite : formule active (enregistrée) vs brouillon en cours. */
+    // Statut explicite : formule active (enregistree) vs brouillon en cours.
     const typeBrouillon = typeDeFormule(formulaDraft.tokens);
     const typeEnregistree = formuleEnregistree.tokens
         ? typeDeFormule(formuleEnregistree.tokens)
@@ -169,6 +164,77 @@ export function renderFormulaBuilders() {
         : false;
     const texteStatut = `Formule active : ${libelleTypeFormule(typeEnregistree)}${brouillonModifie ? ' • Brouillon non enregistre' : ''}`;
 
+    const blockChips = formulaDraft.tokens.map((tok, index) => {
+        const active = formulaDraft.selectedIndex === index;
+        let styleClass = 'bg-slate-200 text-slate-800 border-slate-300';
+        if (tok.type === 'var') styleClass = 'bg-brand-600 text-white border-brand-700';
+        else if (tok.type === 'op') styleClass = 'bg-amber-100 text-amber-900 border-amber-300';
+        else if (tok.type === 'num') styleClass = 'bg-emerald-100 text-emerald-900 border-emerald-300';
+
+        const focusClass = active ? 'ring-4 ring-brand-400/50 scale-105' : 'hover:scale-105';
+        return `
+            <button type="button" data-action="formula-pick" data-index="${index}" class="px-3 py-2 rounded-xl border-2 font-extrabold text-xs sm:text-sm shadow-sm transition-all cursor-pointer ${styleClass} ${focusClass}">
+                ${getVariableLabel(tok.value)}
+            </button>
+        `;
+    }).join('');
+
+    let inspectorHtml = `
+        <p class="text-xs text-slate-500 bg-slate-50 px-3.5 py-2.5 rounded-xl border border-slate-200">
+            Clique sur un bloc pour le modifier ou utilise les boutons pour ajouter <strong>Moy. Interrogations</strong>, <strong>${nextDevoirLabel}</strong>, <strong>Examen</strong>, <strong>TP / Projet</strong>, un operateur ou un nombre.
+        </p>
+    `;
+
+    if (formulaDraft.selectedIndex !== null && formulaDraft.tokens[formulaDraft.selectedIndex]) {
+        const current = formulaDraft.tokens[formulaDraft.selectedIndex];
+        if (current.type === 'op') {
+            inspectorHtml = `
+                <div class="p-3.5 rounded-xl bg-amber-50 border border-amber-200 flex flex-wrap items-center justify-between gap-2">
+                    <span class="text-xs font-bold text-amber-900">Operateur :</span>
+                    <div class="flex items-center gap-1.5">
+                        ${['+', '-', '×', '÷'].map(op => `
+                            <button type="button" data-action="formula-change-value" data-value="${op}" class="w-9 h-9 rounded-lg font-extrabold text-sm ${current.value === op ? 'bg-amber-600 text-white' : 'bg-white text-amber-900 border border-amber-300 hover:bg-amber-100'}">${op}</button>
+                        `).join('')}
+                    </div>
+                </div>
+            `;
+        } else if (current.type === 'num') {
+            inspectorHtml = `
+                <div class="p-3.5 rounded-xl bg-emerald-50 border border-emerald-200 flex flex-wrap items-center justify-between gap-2">
+                    <span class="text-xs font-bold text-emerald-900">Nombre ou ponderation :</span>
+                    <div class="flex flex-wrap items-center gap-1.5">
+                        ${[0.3, 0.4, 0.6, 0.7, 2, 3, 4].map(n => `
+                            <button type="button" data-action="formula-change-value" data-value="${n}" class="px-2.5 py-1.5 rounded-lg font-extrabold text-xs ${Number(current.value) === n ? 'bg-emerald-600 text-white' : 'bg-white text-emerald-900 border border-emerald-300 hover:bg-emerald-100'}">${n}</button>
+                        `).join('')}
+                        <input type="number" min="0.05" max="100" step="0.05" value="${current.value}" data-change="formula-change-value" class="w-20 rounded-lg border border-emerald-300 bg-white px-2 py-1 text-xs font-extrabold text-center">
+                    </div>
+                </div>
+            `;
+        } else if (current.type === 'var') {
+            const choices = ['interro', 'devoir1', 'devoir2', 'devoir3', 'exam', 'tp'];
+            inspectorHtml = `
+                <div class="p-3.5 rounded-xl bg-indigo-50 border border-indigo-200 flex flex-wrap items-center justify-between gap-2">
+                    <span class="text-xs font-bold text-indigo-900">Remplacer par :</span>
+                    <div class="flex flex-wrap items-center gap-1.5">
+                        ${choices.map(code => `
+                            <button type="button" data-action="formula-change-value" data-value="${code}" class="px-2.5 py-1.5 rounded-lg font-bold text-xs ${current.value === code ? 'bg-brand-600 text-white' : 'bg-white text-brand-800 border border-indigo-200 hover:bg-indigo-100'}">${getVariableLabel(code)}</button>
+                        `).join('')}
+                    </div>
+                </div>
+            `;
+        } else if (current.type === 'paren') {
+            inspectorHtml = `
+                <div class="p-3.5 rounded-xl bg-slate-100 border border-slate-300 flex items-center justify-between gap-2">
+                    <span class="text-xs font-bold text-slate-800">Parenthese :</span>
+                    <div class="flex items-center gap-1.5">
+                        <button type="button" data-action="formula-change-value" data-value="(" class="px-3 py-1.5 rounded-lg font-extrabold text-xs ${current.value === '(' ? 'bg-navy-900 text-white' : 'bg-white border border-slate-300'}">(</button>
+                        <button type="button" data-action="formula-change-value" data-value=")" class="px-3 py-1.5 rounded-lg font-extrabold text-xs ${current.value === ')' ? 'bg-navy-900 text-white' : 'bg-white border border-slate-300'}">)</button>
+                    </div>
+                </div>
+            `;
+        }
+    }
+
     container.innerHTML = `
         <div class="space-y-4">
             <div class="flex flex-wrap items-center justify-between gap-2 text-xs font-bold text-slate-600 bg-slate-50 border border-slate-200 rounded-xl px-3.5 py-2.5">
@@ -177,128 +243,90 @@ export function renderFormulaBuilders() {
             </div>
             <div class="grid grid-cols-1 sm:grid-cols-3 gap-2.5">
                 <button type="button" data-action="formula-preset" data-preset="default" class="p-3.5 rounded-xl border-2 text-left transition-all ${typeBrouillon === 'default' ? 'border-brand-600 bg-brand-50/60' : 'border-slate-200 bg-white hover:border-slate-300'}">
-                    <span class="block font-extrabold text-sm">Modèle par défaut</span>
-                    <span class="block text-xs text-slate-500 mt-1">(Interro + Devoir 1 + Devoir 2) / 3</span>
+                    <span class="block text-xs font-extrabold text-navy-900">Modele Interrogations et Devoirs</span>
+                    <span class="block text-[11px] text-slate-500 mt-0.5">Formule par defaut prete a l'emploi</span>
                 </button>
                 <button type="button" data-action="formula-preset" data-preset="weighted" class="p-3.5 rounded-xl border-2 text-left transition-all ${typeBrouillon === 'weighted' ? 'border-brand-600 bg-brand-50/60' : 'border-slate-200 bg-white hover:border-slate-300'}">
-                    <span class="block font-extrabold text-sm">Pondération / Examen final</span>
-                    <span class="block text-xs text-slate-500 mt-1">Moyenne des devoirs × 0,6 + Examen × 0,4</span>
+                    <span class="block text-xs font-extrabold text-navy-900">Ponderation / Examen final</span>
+                    <span class="block text-[11px] text-slate-500 mt-0.5">Base avec coefficients ou pourcentages</span>
                 </button>
                 <button type="button" data-action="formula-preset" data-preset="custom" class="p-3.5 rounded-xl border-2 text-left transition-all ${typeBrouillon === 'custom' ? 'border-brand-600 bg-brand-50/60' : 'border-slate-200 bg-white hover:border-slate-300'}">
-                    <span class="block font-extrabold text-sm">Créer ma formule</span>
-                    <span class="block text-xs text-slate-500 mt-1">Compose ta propre formule bloc par bloc</span>
+                    <span class="block text-xs font-extrabold text-navy-900">Creer ma formule</span>
+                    <span class="block text-[11px] text-slate-500 mt-0.5">Compose ta propre regle bloc par bloc</span>
                 </button>
             </div>
 
-            ${brouillonPersonnalise ? `
-            <div class="bg-white border border-slate-200 rounded-2xl p-4 space-y-4">
+            <div class="p-4 rounded-2xl bg-slate-50 border-2 border-dashed border-slate-300 flex flex-wrap items-center gap-2">
+                <span class="text-xs font-extrabold text-slate-500 mr-1">Moyenne =</span>
+                ${blockChips}
+            </div>
+
+            ${inspectorHtml}
+
+            <div class="flex flex-wrap items-center gap-2">
+                <button type="button" data-action="formula-insert" data-block-type="var" data-block-value="interro" class="px-2.5 py-1.5 rounded-lg bg-indigo-50 hover:bg-indigo-100 text-indigo-800 border border-indigo-200 text-xs font-bold">+ Moy. Interrogations</button>
+                <button type="button" data-action="formula-insert" data-block-type="var" data-block-value="${nextDevoirKey}" class="px-2.5 py-1.5 rounded-lg bg-brand-600 hover:bg-brand-700 text-white text-xs font-bold shadow-sm">+ ${nextDevoirLabel}</button>
+                <button type="button" data-action="formula-insert" data-block-type="var" data-block-value="exam" class="px-2.5 py-1.5 rounded-lg bg-indigo-50 hover:bg-indigo-100 text-indigo-800 border border-indigo-200 text-xs font-bold">+ Examen</button>
+                <button type="button" data-action="formula-insert" data-block-type="var" data-block-value="tp" class="px-2.5 py-1.5 rounded-lg bg-indigo-50 hover:bg-indigo-100 text-indigo-800 border border-indigo-200 text-xs font-bold">+ TP / Projet</button>
+                <button type="button" data-action="formula-insert" data-block-type="op" data-block-value="+" class="px-2.5 py-1.5 rounded-lg bg-amber-50 hover:bg-amber-100 text-amber-800 border border-amber-200 text-xs font-bold">+ Operateur</button>
+                <button type="button" data-action="formula-insert" data-block-type="num" data-block-value="2" class="px-2.5 py-1.5 rounded-lg bg-emerald-50 hover:bg-emerald-100 text-emerald-800 border border-emerald-200 text-xs font-bold">+ Nombre</button>
+                <button type="button" data-action="formula-insert" data-block-type="paren" data-block-value="(" class="px-2.5 py-1.5 rounded-lg bg-slate-100 hover:bg-slate-200 text-slate-800 border border-slate-300 text-xs font-bold">+ (</button>
+                <button type="button" data-action="formula-insert" data-block-type="paren" data-block-value=")" class="px-2.5 py-1.5 rounded-lg bg-slate-100 hover:bg-slate-200 text-slate-800 border border-slate-300 text-xs font-bold">+ )</button>
+                <button type="button" data-action="formula-pop" class="px-2.5 py-1.5 rounded-lg bg-rose-50 hover:bg-rose-100 text-rose-700 border border-rose-200 text-xs font-bold ml-auto">Retirer dernier</button>
+            </div>
+
+            <div class="p-3.5 rounded-xl bg-navy-900 text-white flex flex-col sm:flex-row sm:items-center justify-between gap-2 text-xs">
                 <div>
-                    <p class="text-xs font-bold uppercase tracking-wide text-slate-500 mb-2">Ta formule</p>
-                    <div class="flex flex-wrap items-center gap-1.5" id="formula-blocks">
-                        ${formulaDraft.tokens.map((bloc, i) => `
-                            <button type="button" data-action="select-block" data-index="${i}" class="${tokenClasses(bloc, i)}">${escapeHtml(tokenLabel(bloc))}</button>
-                        `).join('') || '<span class="text-sm text-slate-400">Formule vide — ajoute des blocs ci-dessous.</span>'}
-                    </div>
+                    <span class="block text-[10px] uppercase tracking-wider text-slate-400 font-bold">Apercu en direct</span>
+                    <span>Notes test : Interros = <strong>12</strong>, Devoir 1 = <strong>14</strong>, Devoir 2 = <strong>15</strong>, Examen = <strong>15</strong></span>
                 </div>
+                <div class="text-right">
+                    <span class="formula-preview-value text-base font-extrabold text-slate-300">...</span>
+                </div>
+            </div>
 
-                <div class="flex flex-wrap gap-2">
-                    <button type="button" data-action="pop-block" class="px-3 py-1.5 rounded-lg bg-slate-100 hover:bg-slate-200 text-xs font-bold transition-colors">Retirer le dernier</button>
-                    <button type="button" data-action="validate-formula" class="px-3 py-1.5 rounded-lg bg-emerald-600 hover:bg-emerald-700 text-white text-xs font-bold transition-colors">Valider la formule</button>
-                </div>
-
-                <div>
-                    <p class="text-xs font-bold uppercase tracking-wide text-slate-500 mb-2">Ajouter un bloc</p>
-                    <div class="flex flex-wrap gap-1.5">
-                        <button type="button" data-action="insert-block" data-kind="var" data-value="interro" class="px-2.5 py-1.5 rounded-lg bg-brand-50 hover:bg-brand-100 border border-brand-200 text-xs font-bold">Interro</button>
-                        <button type="button" data-action="insert-block" data-kind="var" data-value="${nextDevoirKey}" class="px-2.5 py-1.5 rounded-lg bg-brand-50 hover:bg-brand-100 border border-brand-200 text-xs font-bold">${escapeHtml(nextDevoirLabel)}</button>
-                        <button type="button" data-action="insert-block" data-kind="var" data-value="examen" class="px-2.5 py-1.5 rounded-lg bg-brand-50 hover:bg-brand-100 border border-brand-200 text-xs font-bold">Examen</button>
-                        <button type="button" data-action="insert-block" data-kind="op" data-value="+" class="px-2.5 py-1.5 rounded-lg bg-slate-800 text-white text-xs font-bold">+</button>
-                        <button type="button" data-action="insert-block" data-kind="op" data-value="-" class="px-2.5 py-1.5 rounded-lg bg-slate-800 text-white text-xs font-bold">−</button>
-                        <button type="button" data-action="insert-block" data-kind="op" data-value="*" class="px-2.5 py-1.5 rounded-lg bg-slate-800 text-white text-xs font-bold">×</button>
-                        <button type="button" data-action="insert-block" data-kind="op" data-value="/" class="px-2.5 py-1.5 rounded-lg bg-slate-800 text-white text-xs font-bold">÷</button>
-                        <button type="button" data-action="insert-block" data-kind="lp" class="px-2.5 py-1.5 rounded-lg bg-white border border-slate-300 text-xs font-bold">(</button>
-                        <button type="button" data-action="insert-block" data-kind="rp" class="px-2.5 py-1.5 rounded-lg bg-white border border-slate-300 text-xs font-bold">)</button>
-                        <button type="button" data-action="insert-block" data-kind="num" data-value="2" class="px-2.5 py-1.5 rounded-lg bg-amber-100 border border-amber-300 text-xs font-bold">2</button>
-                        <button type="button" data-action="insert-block" data-kind="num" data-value="0.5" class="px-2.5 py-1.5 rounded-lg bg-amber-100 border border-amber-300 text-xs font-bold">0,5</button>
-                    </div>
-                </div>
-
-                <div class="flex gap-2 items-center">
-                    <label class="text-xs font-bold text-slate-600" for="block-value-input">Valeur du bloc sélectionné</label>
-                    <input id="block-value-input" type="text" inputmode="decimal" class="w-24 rounded-lg border border-slate-300 px-2.5 py-1.5 text-sm" placeholder="Ex : 3">
-                    <button type="button" data-action="apply-block-value" class="px-3 py-1.5 rounded-lg bg-brand-600 hover:bg-brand-700 text-white text-xs font-bold transition-colors">Appliquer</button>
-                    <button type="button" data-action="delete-block" class="px-3 py-1.5 rounded-lg bg-red-50 hover:bg-red-100 text-red-600 text-xs font-bold transition-colors">Supprimer le bloc</button>
-                </div>
-            </div>` : ''}
+            <div class="flex flex-wrap items-center justify-between gap-2 pt-1">
+                <button type="button" data-action="formula-reset" class="px-3.5 py-2 rounded-xl border border-slate-300 bg-white hover:bg-slate-100 text-slate-700 text-xs font-bold transition-colors">
+                    Reinitialiser par defaut
+                </button>
+                <button type="button" data-action="formula-save" class="px-4 py-2 rounded-xl bg-emerald-600 hover:bg-emerald-700 text-white text-xs font-bold shadow-sm transition-colors flex items-center gap-1.5">
+                    <i data-lucide="check" class="w-4 h-4"></i>
+                    <span>Valider la formule</span>
+                </button>
+            </div>
         </div>
     `;
+    refreshIcons();
 }
 
-export function getNextDevoirCode(tokens) {
-    /* Prochain code de devoir libre selon les blocs présents. */
-    const presents = new Set((tokens || [])
-        .filter(b => b.type === 'var')
-        .map(b => b.var));
-    for (let i = 1; i <= 4; i++) {
-        const cle = `devoir${i}`;
-        if (!presents.has(cle)) return cle;
-    }
-    return 'examen';
+export function renderFormulaBuilders() {
+    renderFormulaBuilderIn('setup-builder-mount');
+    renderFormulaBuilderIn('settings-builder-mount');
 }
 
-/* -- Modification du brouillon ------------------------------------------- */
+export function pickFormulaBlock(idx) {
+    formulaDraft.selectedIndex = formulaDraft.selectedIndex === idx ? null : idx;
+    renderFormulaBuilders();
+}
 
-export function insertFormulaBlock(kind, value) {
-    let bloc;
-    if (kind === 'var') bloc = tokVar(value);
-    else if (kind === 'op') bloc = tokOp(value);
-    else if (kind === 'num') bloc = tokNum(Number(value));
-    else if (kind === 'lp') bloc = tokLp();
-    else if (kind === 'rp') bloc = tokRp();
-    else return;
-    formulaDraft.tokens.push(bloc);
+export function changeBlockValue(val) {
+    if (formulaDraft.selectedIndex === null || !formulaDraft.tokens[formulaDraft.selectedIndex]) return;
+    if (typeof val === 'number' && (Number.isNaN(val) || val <= 0)) return;
+    formulaDraft.tokens[formulaDraft.selectedIndex].value = val;
+    renderFormulaBuilders();
+}
+
+export function insertFormulaBlock(type, value) {
+    formulaDraft.tokens.push({ type, value });
     formulaDraft.selectedIndex = formulaDraft.tokens.length - 1;
-    brouillonPersonnalise = true;
     renderFormulaBuilders();
 }
 
 export function popFormulaBlock() {
+    if (formulaDraft.tokens.length <= 1) return;
     formulaDraft.tokens.pop();
-    formulaDraft.selectedIndex = null;
-    renderFormulaBuilders();
-}
-
-export function handleFormulaBlockValueClick(index) {
-    formulaDraft.selectedIndex = index;
-    renderFormulaBuilders();
-}
-
-export function changeBlockValue(newValue) {
-    const idx = formulaDraft.selectedIndex;
-    if (idx === null || idx < 0 || idx >= formulaDraft.tokens.length) return;
-    const bloc = formulaDraft.tokens[idx];
-    if (bloc.type === 'num') {
-        const parsed = Number(String(newValue).replace(',', '.'));
-        if (!Number.isNaN(parsed)) bloc.value = parsed;
-    } else if (bloc.type === 'var') {
-        bloc.var = String(newValue).trim() || bloc.var;
+    if (formulaDraft.selectedIndex !== null && formulaDraft.selectedIndex >= formulaDraft.tokens.length) {
+        formulaDraft.selectedIndex = null;
     }
     renderFormulaBuilders();
 }
-
-export function deleteSelectedBlock() {
-    const idx = formulaDraft.selectedIndex;
-    if (idx === null || idx < 0) return;
-    formulaDraft.tokens.splice(idx, 1);
-    formulaDraft.selectedIndex = null;
-    renderFormulaBuilders();
-}
-
-export function removeFormulaBlock(index) {
-    if (index < 0 || index >= formulaDraft.tokens.length) return;
-    formulaDraft.tokens.splice(index, 1);
-    formulaDraft.selectedIndex = null;
-    renderFormulaBuilders();
-}
-
-export { brouillonPreset, brouillonPersonnalise };

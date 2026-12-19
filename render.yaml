@@ -1,11 +1,14 @@
+# Blueprint Render : hebergement de la demo SchoolMap.
+# A utiliser via New > Blueprint dans le tableau de bord Render,
+# apres avoir pousse ce fichier sur GitHub.
 services:
   - type: web
-    name: schoolmap-cosmohacks
-    env: python
-    buildCommand: ""
+    name: schoolmap
+    runtime: python
+    plan: free
+    buildCommand: "true"
     startCommand: "python serveur.py"
+    healthCheckPath: /
     envVars:
-      - key: PORT
-        syncValue: "10000"
       - key: HOTE
-        syncValue: "0.0.0.0"
+        value: 0.0.0.0

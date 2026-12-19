@@ -1,1 +1,1 @@
-"""SchoolMap — moteur de calcul des moyennes scolaires."""
+"""Backend SchoolMap : logique metier en Python (aucun calcul cote JavaScript)."""

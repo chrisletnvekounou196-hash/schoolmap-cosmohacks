@@ -1,182 +1,244 @@
-"""Tests du moteur de calcul SchoolMap (aucune dépendance externe)."""
-
+"""Tests du backend : parseur Python, noyau C, analyse complete, actions."""
 import copy
+import datetime
+import json
+import tempfile
 import unittest
+from pathlib import Path
+from unittest import mock
 
-from app import analyse, etat as etat_module
-from app import actions, formules
-
-
-ID_MATHS = "matiere_maths"
-ID_EPS = "matiere_eps"
+from app import actions, analyse, etat, moteur_c
 
 
-def etat_avec_notes(notes_par_matiere):
-    """État de test déterministe : 2 matières, notes en période T1."""
-    et = etat_module.etat_vierge()
-    et["setupDone"] = True
-    et["subjects"] = [
-        {"id": ID_MATHS, "name": "Mathematiques", "weight": 4},
-        {"id": ID_EPS, "name": "EPS", "weight": 1},
-    ]
-    et["selectedSubjectId"] = ID_MATHS
-    compteur = 0
-    for matiere, notes in notes_par_matiere.items():
-        for type_epreuve, valeur in notes:
-            compteur += 1
-            et["grades"].append({
-                "id": f"g{compteur}",
-                "subjectId": matiere,
-                "type": type_epreuve,
-                "value": valeur,
-                "periode": "T1",
-            })
-    return et
+class TestParseur(unittest.TestCase):
+    def test_evaluation_python(self):
+        self.assertEqual(moteur_c.evaluer_chaine_python("((12+14)/2+15)/2"), 14.0)
+        self.assertEqual(moteur_c.evaluer_chaine_python("2 + 3 * 4"), 14.0)
+        self.assertEqual(moteur_c.evaluer_chaine_python("@*0.4 + 6", inconnue=15.0), 12.0)
+
+    def test_expressions_invalides(self):
+        self.assertIsNone(moteur_c.evaluer_chaine_python("2 +"))
+        self.assertIsNone(moteur_c.evaluer_chaine_python("12a3"))
+        self.assertIsNone(moteur_c.evaluer_chaine_python("(2+3"))
+        self.assertIsNone(moteur_c.evaluer_chaine_python("4/0"))
+
+    def test_c_et_python_concordent(self):
+        if not moteur_c.moteur_c_disponible():
+            self.skipTest("moteur C absent (ni DLL ni executable)")
+        for expression in ("((12+14)/2+15)/2", "2 + 3 * 4", "@*0.4 + 10*0.6"):
+            self.assertAlmostEqual(
+                moteur_c.evaluer_chaine(expression, inconnue=15.0),
+                moteur_c.evaluer_chaine_python(expression, inconnue=15.0),
+                places=9,
+            )
 
 
-class TestFormulesDefaut(unittest.TestCase):
-    def test_formule_defaut_evaluee(self):
-        tokens = formules.formule_defaut_tokens()
-        carte = {
-            "interro": {"value": 12},
-            "devoir1": {"value": 14},
-            "devoir2": {"value": 16},
-        }
-        resultat = formules.calculer_formule(tokens, carte, {})
-        self.assertAlmostEqual(resultat, (12 + 14 + 16) / 3)
-
-    def test_formule_ponderee_evaluee(self):
-        tokens = formules.formule_ponderee_tokens()
-        carte = {
-            "interro": {"value": 10},
-            "devoir1": {"value": 10},
-            "devoir2": {"value": 10},
-            "examen": {"value": 15},
-        }
-        resultat = formules.calculer_formule(tokens, carte, {})
-        self.assertAlmostEqual(resultat, 10 * 0.6 + 15 * 0.4)
-
-    def test_note_manquante_leve_une_erreur(self):
-        tokens = formules.formule_defaut_tokens()
-        carte = {"interro": {"value": 12}, "devoir1": {"value": None},
-                 "devoir2": {"value": 16}}
-        with self.assertRaises(ValueError):
-            formules.calculer_formule(tokens, carte, {})
-
-    def test_type_de_formule(self):
+class TestFormules(unittest.TestCase):
+    def test_cas_defaut(self):
+        etat_defaut = etat.etat_par_defaut()
+        jetons = etat_defaut["formulaTokens"]
         self.assertEqual(
-            formules.type_de_formule(formules.formule_defaut_tokens()), "default")
+            moteur_c.evaluer_formule(jetons, {"interro": 12, "devoir1": 14}, etat_defaut), 13.0
+        )
         self.assertEqual(
-            formules.type_de_formule(formules.formule_ponderee_tokens()), "weighted")
+            moteur_c.evaluer_formule(
+                jetons, {"interro": 12, "devoir1": 14, "devoir2": 15}, etat_defaut
+            ),
+            14.0,
+        )
         self.assertEqual(
-            formules.type_de_formule(formules.formule_depart_personnalisee()), "custom")
+            moteur_c.evaluer_formule(jetons, {"interro": None}, etat_defaut), None
+        )
+
+    def test_resoudre_note(self):
+        etat_defaut = etat.etat_par_defaut()
+        # Une formule personnalisee sauvegardee : isCustomFormula=True
+        # (sinon le cas special "defaut" de l'original s'appliquerait).
+        etat_defaut["isCustomFormula"] = True
+        jetons = [
+            {"type": "var", "value": "interro"},
+            {"type": "op", "value": "×"},
+            {"type": "num", "value": 0.4},
+            {"type": "op", "value": "+"},
+            {"type": "num", "value": 6},
+        ]
+        resultat = moteur_c.resoudre_note(jetons, {"interro": None}, ["interro"], 12.0, etat_defaut)
+        self.assertAlmostEqual(resultat, 15.0, places=6)
 
 
-class TestAnalyse(unittest.TestCase):
-    def test_moyennes_matiere_et_generale(self):
-        maths_id = ID_MATHS
-        eps_id = ID_EPS
-        et = etat_avec_notes({
-            maths_id: [("interro", 12), ("interro", 14),
-                       ("devoir1", 13), ("devoir2", 15)],
-            eps_id: [("interro", 18), ("devoir1", 16), ("devoir2", 20)],
-        })
-        resultat = analyse.analyser_etat(et)
-        self.assertAlmostEqual(
-            resultat["statsParMatiere"][maths_id]["average"],
-            (13 + 13 + 15) / 3)
-        self.assertAlmostEqual(
-            resultat["statsParMatiere"][eps_id]["average"],
-            (18 + 16 + 20) / 3)
-        moyenne_generale = (((13 + 13 + 15) / 3) * 4 + ((18 + 16 + 20) / 3) * 1) / 5
-        self.assertAlmostEqual(resultat["moyenneGenerale"], moyenne_generale)
+class TestAnalyseExemple(unittest.TestCase):
+    def setUp(self):
+        self.etat = etat.etat_exemple()
+        self.analyse = analyse.analyser(self.etat)
 
-    def test_valeur_coefficientee(self):
-        maths_id = ID_MATHS
-        et = etat_avec_notes({
-            maths_id: [("interro", 10), ("devoir1", 10), ("devoir2", 10)],
-        })
-        st = analyse.statistiques_matiere(et, maths_id)
-        self.assertAlmostEqual(st["average"], 10)
-        self.assertAlmostEqual(st["valeurCoefficientee"], 40)
+    def test_moyenne_exemple(self):
+        # Meme valeur que la version JS de reference : 13.82
+        self.assertEqual(round(self.analyse["currentAvg"], 2), 13.82)
 
-    def test_notes_autre_periode_ignorees(self):
-        maths_id = ID_MATHS
-        et = etat_avec_notes({
-            maths_id: [("interro", 10), ("devoir1", 10), ("devoir2", 10)],
-        })
-        for note in et["grades"]:
-            note["periode"] = "T2"
-        resultat = analyse.analyser_etat(et)
-        self.assertIsNone(resultat["statsParMatiere"][maths_id]["average"])
-        self.assertIsNone(resultat["moyenneGenerale"])
+    def test_previsions(self):
+        self.assertEqual(len(self.analyse["forecasts"]), 8)
+        francais = next(p for p in self.analyse["forecasts"] if p["name"] == "Francais")
+        self.assertTrue(francais["cappedDevoir"])
+        self.assertLessEqual(self.analyse["ceilingGeneralAvg"], 20.0)
 
-    def test_apercu_ne_modifie_pas_l_etat(self):
-        maths_id = ID_MATHS
-        et = etat_avec_notes({
-            maths_id: [("interro", 10), ("devoir1", 10), ("devoir2", 10),
-                       ("examen", 20)],
-        })
-        avant = copy.deepcopy(et["formulaTokens"])
-        apercu = analyse.analyser_etat(
-            et, tokens=formules.formule_ponderee_tokens())
-        self.assertEqual(et["formulaTokens"], avant)
-        self.assertAlmostEqual(
-            apercu["statsParMatiere"][maths_id]["average"], 10 * 0.6 + 20 * 0.4)
+    def test_matieres_soumises_au_plafond(self):
+        # La regle 18/20 concerne Francais, Histoire-Geographie, Philosophie
+        # et EPS, meme si une seule d'entre elles depasse 18 dans ce calcul.
+        self.assertEqual(
+            set(self.analyse["cappedRuleNames"]),
+            {"Francais", "Histoire-Geographie", "Philosophie", "EPS"},
+        )
+
+    def test_notes_isolees_par_periode(self):
+        # Les notes de l'exemple (sans periode) comptent en T1 par defaut...
+        self.assertIsNotNone(self.analyse["currentAvg"])
+        # ...mais plus rien en T2 : les notes de T1 y sont conservees, pas comptees.
+        etat_t2 = copy.deepcopy(self.etat)
+        etat_t2["periodeActive"] = "T2"
+        analyse_t2 = analyse.analyser(etat_t2)
+        self.assertIsNone(analyse_t2["currentAvg"])
+
+    def test_parametres(self):
+        self.assertEqual(self.analyse["parametres"]["devoirs"], ["devoir1", "devoir2"])
+        self.assertEqual(self.analyse["parametres"]["extras"], [])
 
 
-class TestPeriodes(unittest.TestCase):
-    def test_conversion_trimestre_semestre(self):
-        self.assertEqual(formules.convertir_periode("T1", "semestre"), "S1")
-        self.assertEqual(formules.convertir_periode("T2", "semestre"), "S1")
-        self.assertEqual(formules.convertir_periode("T3", "semestre"), "S2")
-        self.assertEqual(formules.convertir_periode("S1", "trimestre"), "T1")
-        self.assertEqual(formules.convertir_periode("S2", "trimestre"), "T3")
+class TestActions(unittest.TestCase):
+    def test_ajout_et_remplacement_note(self):
+        etat_test = etat.etat_exemple()
+        actions.executer(
+            etat_test,
+            "note_upsert",
+            {"subjectId": "sub_math", "type": "interro", "value": 17.5},
+        )
+        self.assertEqual(len(etat_test["grades"]), 13)
 
-    def test_changer_organisation_conserve_les_notes(self):
-        et = etat_module.etat_vierge()
-        actions.appliquer_action(et, "choisir-organisation",
-                                 {"organisation": "semestre"})
-        self.assertEqual(et["organisation"], "semestre")
-        self.assertEqual(et["periodeActive"], "S1")
+        bilan = actions.executer(
+            etat_test,
+            "note_upsert",
+            {"subjectId": "sub_math", "type": "devoir1", "value": 18},
+        )
+        self.assertEqual(len(etat_test["grades"]), 13)
+        self.assertIn("mis a jour", bilan["message"])
 
+    def test_exemple_puis_restauration(self):
+        # Charger l'exemple sauvegarde l'etat courant ; on peut le restaurer.
+        etat_test = etat.etat_exemple()
+        etat_test["targetAverage"] = 9.5
+        etat_test["grades"] = [{**etat_test["grades"][0], "id": "g_test"}]
+        with tempfile.TemporaryDirectory() as dossier_tmp:
+            sauvegarde = Path(dossier_tmp) / "sauvegarde.json"
+            with mock.patch.object(etat, "CHEMIN_SAUVEGARDE", sauvegarde):
+                actions.executer(etat_test, "charger_exemple", {})
+                self.assertEqual(etat_test["targetAverage"], 14.5)
+                self.assertTrue(sauvegarde.is_file())
 
-class TestFormuleEquilibree(unittest.TestCase):
-    def test_avec_trois_devoirs(self):
-        tokens, utilisable = formules.construire_formule_equilibree(
-            ["interro", "devoir1", "devoir2", "devoir3"])
-        self.assertTrue(utilisable)
-        carte = {
-            "interro": {"value": 0},
-            "devoir1": {"value": 6},
-            "devoir2": {"value": 12},
-            "devoir3": {"value": 18},
-        }
-        self.assertAlmostEqual(formules.calculer_formule(tokens, carte, {}), 12)
+                actions.executer(etat_test, "restaurer_sauvegarde", {})
+                self.assertEqual(etat_test["targetAverage"], 9.5)
+                self.assertFalse(sauvegarde.is_file())
 
-    def test_variables_detectees(self):
-        tokens = formules.formule_defaut_tokens()
-        self.assertEqual(formules.variables_detectees(tokens),
-                         ["interro", "devoir1", "devoir2"])
+                with self.assertRaises(actions.ErreurAction):
+                    actions.executer(etat_test, "restaurer_sauvegarde", {})
 
+    def test_changer_organisation_convertit_les_periodes(self):
+        etat_test = etat.etat_exemple()
+        etat_test["grades"].append(
+            {"id": "g_t2", "subjectId": "sub_math", "type": "devoir2", "value": 12, "periode": "T2"}
+        )
+        actions.executer(etat_test, "definir_organisation", {"organisation": "semestre"})
+        self.assertEqual(etat_test["organisation"], "semestre")
+        self.assertEqual(etat_test["periodeActive"], "S1")
+        self.assertTrue(all(g["periode"] == "S1" for g in etat_test["grades"]))
 
-class TestNotes(unittest.TestCase):
-    def test_remplacement_note_unique(self):
-        et = etat_module.etat_vierge()
-        maths_id = et["subjects"][0]["id"]
-        etat_module.inserer_ou_remplacer_note(et, maths_id, "devoir1", 12)
-        etat_module.inserer_ou_remplacer_note(et, maths_id, "devoir1", 15)
-        devoirs = [g for g in et["grades"] if g["type"] == "devoir1"]
-        self.assertEqual(len(devoirs), 1)
-        self.assertEqual(devoirs[0]["value"], 15)
+        actions.executer(etat_test, "definir_periode", {"periode": "S2"})
+        self.assertEqual(etat_test["periodeActive"], "S2")
+        with self.assertRaises(actions.ErreurAction):
+            actions.executer(etat_test, "definir_periode", {"periode": "T3"})
 
-    def test_interrogations_s_empilent(self):
-        et = etat_module.etat_vierge()
-        maths_id = et["subjects"][0]["id"]
-        etat_module.inserer_ou_remplacer_note(et, maths_id, "interro", 12)
-        etat_module.inserer_ou_remplacer_note(et, maths_id, "interro", 15)
-        self.assertEqual(len(et["grades"]), 2)
+    def test_note_upsert_distincte_par_periode(self):
+        etat_test = etat.etat_par_defaut()
+        actions.executer(
+            etat_test, "note_upsert",
+            {"subjectId": "sub_math", "type": "devoir1", "value": 10},
+        )
+        actions.executer(etat_test, "definir_periode", {"periode": "T2"})
+        actions.executer(
+            etat_test, "note_upsert",
+            {"subjectId": "sub_math", "type": "devoir1", "value": 18},
+        )
+        # Meme epreuve, deux periodes : deux notes distinctes conservees.
+        self.assertEqual(len(etat_test["grades"]), 2)
+        analyse_t2 = analyse.analyser(etat_test)
+        self.assertEqual(
+            analyse_t2["statsParMatiere"]["sub_math"]["evalMap"]["devoir1"]["value"], 18
+        )
+        etat_test["periodeActive"] = "T1"
+        analyse_t1 = analyse.analyser(etat_test)
+        self.assertEqual(
+            analyse_t1["statsParMatiere"]["sub_math"]["evalMap"]["devoir1"]["value"], 10
+        )
+
+    def test_sessions_isolees(self):
+        # Chaque visiteur a son fichier : la premiere session herite de
+        # l'ancien etat.json, les suivantes repartent de l'etat par defaut.
+        with tempfile.TemporaryDirectory() as dossier_tmp:
+            racine = Path(dossier_tmp)
+            legacy = racine / "etat.json"
+            sessions = racine / "sessions"
+            etat_legacy = etat.etat_par_defaut()
+            etat_legacy["targetAverage"] = 9.5
+            legacy.write_text(json.dumps(etat_legacy), encoding="utf-8")
+            with mock.patch.object(etat, "CHEMIN_ETAT", legacy), mock.patch.object(
+                etat, "CHEMIN_SESSIONS", sessions
+            ):
+                session_a = "a" * 32
+                session_b = "b" * 32
+                etat_a = etat.charger_etat_session(session_a)
+                self.assertEqual(etat_a["targetAverage"], 9.5)
+                etat_a["targetAverage"] = 11.0
+                etat.sauvegarder_etat_session(etat_a, session_a)
+
+                self.assertEqual(etat.charger_etat_session(session_b)["targetAverage"], 14.5)
+                self.assertEqual(etat.charger_etat_session(session_a)["targetAverage"], 11.0)
+
+    def test_sauvegarde_par_session(self):
+        # La sauvegarde avant exemple d'une session n'est pas restaurable
+        # depuis une autre session.
+        with tempfile.TemporaryDirectory() as dossier_tmp:
+            sessions = Path(dossier_tmp) / "sessions"
+            with mock.patch.object(etat, "CHEMIN_SESSIONS", sessions):
+                etat_test = etat.etat_exemple()
+                etat_test["targetAverage"] = 9.5
+                etat_test["grades"] = [{**etat_test["grades"][0], "id": "g_test"}]
+                actions.executer(
+                    etat_test, "charger_exemple", {}, session_id="a" * 32
+                )
+                self.assertTrue((sessions / ("a" * 32 + ".sauvegarde.json")).is_file())
+                self.assertIsNone(etat.charger_sauvegarde("b" * 32))
+                with self.assertRaises(actions.ErreurAction):
+                    actions.executer(
+                        etat_test, "restaurer_sauvegarde", {}, session_id="b" * 32
+                    )
+
+    def test_generation_semaine(self):
+        etat_test = etat.etat_exemple()
+        bilan = actions.executer(
+            etat_test,
+            "generer_semaine",
+            {"date": datetime.date.today().isoformat()},
+        )
+        total = sum(len(taches) for taches in etat_test["studyPlan"].values())
+        self.assertGreater(total, 0)
+        self.assertIn("dateSelectionnee", bilan["extra"])
+
+    def test_whatif(self):
+        etat_test = etat.etat_exemple()
+        analyse_test = analyse.analyser(etat_test)
+        simulations, _actuels = actions.simulations_initiales(etat_test, analyse_test)
+        self.assertEqual(simulations["sub_math"]["interro"], 15.0)
+        scores = actions.evaluer_simulations(etat_test, simulations)
+        self.assertEqual(len(scores["scores"]), 8)
 
 
 if __name__ == "__main__":
-    unittest.main()
+    unittest.main(verbosity=2)

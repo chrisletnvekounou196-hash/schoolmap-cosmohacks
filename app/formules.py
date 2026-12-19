@@ -1,214 +1,151 @@
-"""Calcul des moyennes : tokens de formule, périodes (trimestre/semestre)
-et reconstruction d'une formule par défaut à partir des variables.
+"""Formules de moyenne : modeles de jetons, etiquettes et variables dynamiques.
 
-Un « token » est un dict décrivant un bloc de la formule :
-    {"type": "var", "var": "devoir1"}
-    {"type": "op",  "op": "+"}
-    {"type": "num", "value": 2}
-    {"type": "lp"} / {"type": "rp"}   parenthèses
-    {"type": "coef", "value": "devoir1"}   coefficient associé à une variable
+Une formule est une liste de jetons :
+  {"type": "var",   "value": "interro"}   -> une variable (note)
+  {"type": "op",    "value": "+"}         -> un operateur + - x (×) ÷
+  {"type": "num",   "value": 2}           -> un nombre (ponderation)
+  {"type": "paren", "value": "("}         -> une parenthese
 """
+import copy
+import unicodedata
 
-import json
-
-
-# ---------------------------------------------------------------------------
-# Tokens génériques
-# ---------------------------------------------------------------------------
-
-def tok_var(cle):
-    return {"type": "var", "var": cle}
+ETIQUETTES_VARIABLES = {
+    "interro": "Moy. Interrogations",
+    "exam": "Examen",
+    "tp": "TP / Projet",
+}
 
 
-def tok_op(op):
-    return {"type": "op", "op": op}
-
-
-def tok_num(valeur):
-    return {"type": "num", "value": valeur}
-
-
-def tok_ouvrante():
-    return {"type": "lp"}
-
-
-def tok_fermante():
-    return {"type": "rp"}
-
-
-def tok_coef(cle):
-    return {"type": "coef", "value": cle}
-
-
-# ---------------------------------------------------------------------------
-# Formules de référence
-# ---------------------------------------------------------------------------
-
-def formule_defaut_tokens():
-    """Modèle par défaut : (Interro + Devoir 1 + Devoir 2) / 3."""
+def jetons_defaut():
     return [
-        tok_ouvrante(),
-        tok_var("interro"), tok_op("+"),
-        tok_var("devoir1"), tok_op("+"),
-        tok_var("devoir2"),
-        tok_fermante(),
-        tok_op("/"), tok_num(3),
+        {"type": "paren", "value": "("},
+        {"type": "paren", "value": "("},
+        {"type": "var", "value": "interro"},
+        {"type": "op", "value": "+"},
+        {"type": "var", "value": "devoir1"},
+        {"type": "paren", "value": ")"},
+        {"type": "op", "value": "÷"},
+        {"type": "num", "value": 2},
+        {"type": "op", "value": "+"},
+        {"type": "var", "value": "devoir2"},
+        {"type": "paren", "value": ")"},
+        {"type": "op", "value": "÷"},
+        {"type": "num", "value": 2},
     ]
 
 
-def formule_ponderee_tokens():
-    """Pondération / examen final :
-    ((Interro + Devoir 1 + Devoir 2) / 3) * 0,6 + Examen * 0,4."""
+def jetons_ponderation():
     return [
-        tok_ouvrante(),
-        tok_ouvrante(),
-        tok_var("interro"), tok_op("+"),
-        tok_var("devoir1"), tok_op("+"),
-        tok_var("devoir2"),
-        tok_fermante(),
-        tok_op("/"), tok_num(3),
-        tok_fermante(),
-        tok_op("*"), tok_num(0.6),
-        tok_op("+"),
-        tok_var("examen"), tok_op("*"), tok_num(0.4),
+        {"type": "var", "value": "interro"},
+        {"type": "op", "value": "×"},
+        {"type": "num", "value": 0.4},
+        {"type": "op", "value": "+"},
+        {"type": "var", "value": "exam"},
+        {"type": "op", "value": "×"},
+        {"type": "num", "value": 0.6},
     ]
 
 
-def formule_depart_personnalisee():
-    """Point de départ proposé quand l'utilisateur crée sa formule."""
+def jetons_personnalises():
     return [
-        tok_ouvrante(),
-        tok_var("interro"), tok_op("+"),
-        tok_var("devoir1"),
-        tok_fermante(),
-        tok_op("/"), tok_num(2),
+        {"type": "paren", "value": "("},
+        {"type": "var", "value": "interro"},
+        {"type": "op", "value": "+"},
+        {"type": "var", "value": "devoir1"},
+        {"type": "paren", "value": ")"},
+        {"type": "op", "value": "÷"},
+        {"type": "num", "value": 2},
     ]
 
 
-# ---------------------------------------------------------------------------
-# Variables utilisées par une formule
-# ---------------------------------------------------------------------------
+def etiquette_variable(code):
+    if code in ETIQUETTES_VARIABLES:
+        return ETIQUETTES_VARIABLES[code]
+    if isinstance(code, str) and code.startswith("devoir") and code[6:].isdigit():
+        return "Devoir " + code[6:]
+    return str(code)
 
-def variables_formule(etat):
-    """Liste ordonnée des variables (devoirs, examens, extras) de l'état."""
+
+def est_devoir(code):
+    return isinstance(code, str) and code.startswith("devoir") and code[6:].isdigit()
+
+
+def prochain_code_devoir(jetons):
+    """Plus grand numero de devoir deja present dans la formule, + 1."""
+    maximum = 0
+    for jeton in jetons:
+        if jeton.get("type") == "var" and est_devoir(jeton.get("value", "")):
+            maximum = max(maximum, int(jeton["value"][6:]))
+    return f"devoir{maximum + 1}"
+
+
+def variables_formule(etat, jetons=None):
+    """Toutes les cles d'evaluation connues : interro, devoir1, devoir2,
+    les variables de la formule et celles presentes dans les notes saisies."""
+    if jetons is None:
+        jetons = etat["formulaTokens"]
+    cles = {}
+    for cle in ("interro", "devoir1", "devoir2"):
+        cles[cle] = True
+    for jeton in jetons:
+        if jeton.get("type") == "var":
+            cles[jeton["value"]] = True
+    for note in etat["grades"]:
+        if note["type"] != "interro":
+            cles[note["type"]] = True
+    return list(cles.keys())
+
+
+def devoirs_seuls(etat, jetons=None):
+    if jetons is None:
+        jetons = etat["formulaTokens"]
+    numeros = {1, 2}
+    for jeton in jetons:
+        if jeton.get("type") == "var" and est_devoir(jeton.get("value", "")):
+            numeros.add(int(jeton["value"][6:]))
+    for note in etat["grades"]:
+        if est_devoir(note["type"]):
+            numeros.add(int(note["type"][6:]))
+    return [f"devoir{n}" for n in sorted(numeros)]
+
+
+def evaluations_supplementaires(etat, jetons=None):
+    """Variables autres qu'interro/devoirN : exam, tp, etc."""
+    if jetons is None:
+        jetons = etat["formulaTokens"]
+    cles = {}
+    for jeton in jetons:
+        valeur = jeton.get("value")
+        if jeton.get("type") == "var" and valeur != "interro" and not est_devoir(valeur or ""):
+            cles[valeur] = True
+    for note in etat["grades"]:
+        if note["type"] != "interro" and not est_devoir(note["type"]):
+            cles[note["type"]] = True
+    return list(cles.keys())
+
+
+def _normaliser_nom(nom):
+    sans_accents = unicodedata.normalize("NFD", nom or "")
+    sans_accents = "".join(c for c in sans_accents if not unicodedata.combining(c))
+    return sans_accents.lower().strip()
+
+
+def est_matiere_plafonnee(nom_matiere):
+    """Devoirs plafonnes a 18/20 : Francais, Histoire-Geo, Philo, EPS."""
+    nom = _normaliser_nom(nom_matiere)
     return (
-        list(etat.get("parametres", {}).get("devoirs", []))
-        + list(etat.get("parametres", {}).get("examens", []))
-        + list(etat.get("parametres", {}).get("extras", []))
+        "francais" in nom
+        or "histoire" in nom
+        or "geographie" in nom
+        or "philosophie" in nom
+        or nom == "philo"
+        or nom == "eps"
+        or "education physique" in nom
     )
 
 
-def variables_detectees(tokens):
-    """Variables réellement utilisées dans les blocs, dans l'ordre d'apparition."""
-    vues = []
-    for bloc in tokens or []:
-        if bloc.get("type") == "var" and bloc.get("var") \
-                and bloc["var"] not in vues:
-            vues.append(bloc["var"])
-    return vues
-
-
-# ---------------------------------------------------------------------------
-# Évaluation d'une formule
-# ---------------------------------------------------------------------------
-
-def _valeur_variable(cle, carte_evaluations, coefficients):
-    entree = carte_evaluations.get(cle) or {}
-    valeur = entree.get("value")
-    if valeur is None:
-        raise ValueError(f"note manquante: {cle}")
-    return float(valeur)
-
-
-def calculer_formule(tokens, carte_evaluations, coefficients):
-    """Évalue les blocs : retourne un nombre, ou lève ValueError si la
-    formule est inutilisable (note manquante, division par zéro, syntaxe)."""
-    if not tokens:
-        raise ValueError("formule vide")
-
-    expression = []
-    for bloc in tokens:
-        type_bloc = bloc.get("type")
-        if type_bloc == "var":
-            expression.append(str(_valeur_variable(
-                bloc.get("var"), carte_evaluations, coefficients)))
-        elif type_bloc == "coef":
-            coefficient = coefficients.get(bloc.get("value"))
-            if coefficient is None:
-                raise ValueError("coefficient introuvable")
-            expression.append(str(float(coefficient)))
-        elif type_bloc == "num":
-            expression.append(str(float(bloc.get("value"))))
-        elif type_bloc == "op":
-            if bloc.get("op") not in ("+", "-", "*", "/"):
-                raise ValueError("operateur invalide")
-            expression.append(bloc["op"])
-        elif type_bloc == "lp":
-            expression.append("(")
-        elif type_bloc == "rp":
-            expression.append(")")
-        else:
-            raise ValueError("bloc inconnu")
-
-    tester = " ".join(expression)
-    if any(c not in "0123456789.+-*/() " for c in tester):
-        raise ValueError("expression invalide")
-
-    try:
-        return float(eval(tester, {"__builtins__": {}}, {}))
-    except ZeroDivisionError:
-        raise ValueError("division par zero")
-    except Exception:
-        raise ValueError("formule invalide")
-
-
-# ---------------------------------------------------------------------------
-# Construction d'une formule équilibrée à partir des variables
-# ---------------------------------------------------------------------------
-
-def construire_formule_equilibree(clefs):
-    """(Var1 + Var2 + ...) / N — ignore 'interro' (pilote sa propre moyenne).
-
-    Retourne (tokens, utilisable) : utilisable=False si moins de 2 variables.
-    """
-    clefs_reelles = [c for c in clefs if c != "interro"]
-    if len(clefs_reelles) < 2:
-        return formule_defaut_tokens(), False
-
-    tokens = [tok_ouvrante()]
-    for i, cle in enumerate(clefs_reelles):
-        if i:
-            tokens.append(tok_op("+"))
-        tokens.append(tok_var(cle))
-    tokens.append(tok_fermante())
-    tokens.append(tok_op("/"))
-    tokens.append(tok_num(len(clefs_reelles)))
-    return tokens, True
-
-
-def reconstruire_depuis_defaut(etat):
-    """Rebuild the default formula so it always reflects the current
-    assessment variables (e.g. after adding a third devoir)."""
-    tokens, _ = construire_formule_equilibree(variables_formule(etat))
-    return tokens
-
-
-def type_de_formule(tokens):
-    """'default', 'weighted' ou 'custom', déduit des blocs eux-mêmes."""
-    texte = json.dumps(tokens or [], sort_keys=True)
-    if texte == json.dumps(formule_defaut_tokens(), sort_keys=True):
-        return "default"
-    if texte == json.dumps(formule_ponderee_tokens(), sort_keys=True):
-        return "weighted"
-    return "custom"
-
-
-# ---------------------------------------------------------------------------
-# Périodes : trimestre / semestre
-# ---------------------------------------------------------------------------
-
 def periodes(organisation):
-    """Codes de périodes selon l'organisation (défaut : trimestre)."""
+    """Codes de periodes selon l'organisation retenue (defaut : trimestre)."""
     return ["S1", "S2"] if organisation == "semestre" else ["T1", "T2", "T3"]
 
 
@@ -217,11 +154,11 @@ def premiere_periode(organisation):
 
 
 def convertir_periode(code, vers_organisation):
-    """Convertit un code de période vers l'organisation demandée.
+    """Convertit un code de periode vers l'organisation demandee.
 
     Trimestre -> semestre : T1 et T2 deviennent S1, T3 devient S2.
     Semestre -> trimestre : S1 devient T1, S2 devient T3.
-    Code absent/invalide : première période de l'organisation cible.
+    Code absent/invalide : premiere periode de l'organisation cible.
     """
     cibles = periodes(vers_organisation)
     if code in cibles:
@@ -232,3 +169,22 @@ def convertir_periode(code, vers_organisation):
         else {"S1": "T1", "S2": "T3"}
     )
     return correspondance.get(code, cibles[0])
+
+
+def periode_de_note(note, etat):
+    """Periode normalisee d'une note pour l'organisation de l'etat."""
+    organisation = etat.get("organisation") if etat else "trimestre"
+    return convertir_periode((note or {}).get("periode"), organisation)
+
+
+def note_dans_periode_active(note, etat):
+    """True si la note appartient a la periode active de l'etat."""
+    organisation = (etat or {}).get("organisation")
+    active = (etat or {}).get("periodeActive")
+    if active not in periodes(organisation):
+        active = premiere_periode(organisation)
+    return periode_de_note(note, etat) == active
+
+
+def cloner(valeur):
+    return copy.deepcopy(valeur)

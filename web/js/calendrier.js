@@ -1,138 +1,178 @@
-/* Calendrier : vue mensuelle des séances de révision et génération
-   automatique d'un planning à partir des réglages choisis. */
-
+import { COLOR_PRESETS } from './constantes.js';
+import { formatFrenchDate, getMonthDatesGrid, getWeekDatesMondayFirst, toIsoDate } from './dates.js';
+import { localeCourante } from './i18n.js';
 import { escapeHtml } from './utilitaires.js';
-import { PLANNING_DEFAUT } from './constantes.js';
 
-const JOURS = ['Lun', 'Mar', 'Mer', 'Jeu', 'Ven', 'Sam', 'Dim'];
-const MOIS = [
-    'Janvier', 'Février', 'Mars', 'Avril', 'Mai', 'Juin',
-    'Juillet', 'Août', 'Septembre', 'Octobre', 'Novembre', 'Décembre',
-];
+export function afficherCalendrier(etat, analyse, panneau) {
+    const titleEl = document.getElementById('planner-period-title');
+    if (!titleEl) return;
 
-let moisCourant = (() => {
-    const auj = new Date();
-    return { annee: auj.getFullYear(), mois: auj.getMonth() };
-})();
+    titleEl.textContent = panneau.cursorDate.toLocaleDateString(localeCourante(), {
+        month: 'long',
+        year: 'numeric'
+    });
 
-function cleDate(date) {
-    const a = date.getFullYear();
-    const m = String(date.getMonth() + 1).padStart(2, '0');
-    const j = String(date.getDate()).padStart(2, '0');
-    return `${a}-${m}-${j}`;
-}
+    const todayIso = toIsoDate(new Date());
+    const datesList = panneau.view === 'week'
+        ? getWeekDatesMondayFirst(panneau.cursorDate)
+        : getMonthDatesGrid(panneau.cursorDate);
 
-export function afficherCalendrier(etat) {
-    const conteneur = document.getElementById('calendar-view');
-    if (!conteneur) return;
+    const calGrid = document.getElementById('planner-calendar-grid');
+    calGrid.innerHTML = datesList.map(dateObj => {
+        const iso = toIsoDate(dateObj);
+        const tasks = etat.studyPlan[iso] || [];
+        const total = tasks.length;
+        const doneCount = tasks.filter(t => t.done).length;
+        const pct = total > 0 ? Math.round((doneCount / total) * 100) : 0;
+        const isSelected = iso === panneau.selectedDate;
+        const isToday = iso === todayIso;
+        const inCurrentMonth = dateObj.getMonth() === panneau.cursorDate.getMonth();
+        const allComplete = total > 0 && pct === 100;
 
-    const { annee, mois } = moisCourant;
-    const premier = new Date(annee, mois, 1);
-    // Lundi = 0 dans notre grille.
-    const decalage = (premier.getDay() + 6) % 7;
-    const joursDansMois = new Date(annee, mois + 1, 0).getDate();
+        let cellStyle = 'bg-white border-slate-200 hover:border-brand-400';
+        if (allComplete) {
+            cellStyle = 'bg-emerald-50/80 border-emerald-400';
+        } else if (isSelected) {
+            cellStyle = 'bg-brand-50/70 border-brand-600 ring-2 ring-brand-500/20';
+        } else if (!inCurrentMonth && panneau.view === 'month') {
+            cellStyle = 'bg-slate-50/60 border-slate-100 opacity-55';
+        }
 
-    const parDate = {};
-    for (const rev of etat.planning || []) {
-        (parDate[rev.date] = parDate[rev.date] || []).push(rev);
-    }
-    const nomMatiere = id => etat.subjects.find(s => s.id === id)?.name || 'Matière';
+        const minHeight = panneau.view === 'week' ? 'min-h-[116px]' : 'min-h-[82px]';
 
-    let cellules = '';
-    for (let i = 0; i < decalage; i++) cellules += '<div></div>';
-    for (let jour = 1; jour <= joursDansMois; jour++) {
-        const date = new Date(annee, mois, jour);
-        const cle = cleDate(date);
-        const seances = parDate[cle] || [];
-        const badges = seances.map(r => `
-            <span class="block text-[10px] font-bold bg-brand-600 text-white rounded px-1 py-0.5 truncate" title="${escapeHtml(nomMatiere(r.subjectId))} ${escapeHtml(r.heure || '')}">
-                ${escapeHtml(nomMatiere(r.subjectId))} · ${escapeHtml(r.heure || '')}
-            </span>`).join('');
-        cellules += `
-        <div class="min-h-[4.5rem] border border-slate-200 rounded-xl p-1.5 bg-white">
-            <span class="text-xs font-extrabold text-slate-500">${jour}</span>
-            <div class="space-y-1 mt-1">${badges}</div>
-        </div>`;
-    }
-
-    const optionsMatiere = etat.subjects.map(s =>
-        `<option value="${s.id}">${escapeHtml(s.name)}</option>`).join('');
-
-    conteneur.innerHTML = `
-    <div class="space-y-5">
-        <div class="flex items-center justify-between">
-            <button type="button" data-action="cal-prev" class="px-3 py-1.5 rounded-lg bg-slate-100 hover:bg-slate-200 font-bold transition-colors">← Mois précédent</button>
-            <h2 class="text-lg font-extrabold">${MOIS[mois]} ${annee}</h2>
-            <button type="button" data-action="cal-next" class="px-3 py-1.5 rounded-lg bg-slate-100 hover:bg-slate-200 font-bold transition-colors">Mois suivant →</button>
-        </div>
-
-        <div class="grid grid-cols-7 gap-1.5 text-center">
-            ${JOURS.map(j => `<div class="text-[11px] font-bold uppercase tracking-wide text-slate-500">${j}</div>`).join('')}
-            ${cellules}
-        </div>
-
-        <div class="grid grid-cols-1 md:grid-cols-2 gap-4">
-            <form id="revision-form" class="bg-slate-50 border border-slate-200 rounded-2xl p-4">
-                <h3 class="font-extrabold mb-3">Ajouter une séance</h3>
-                <label class="block text-xs font-bold text-slate-600 mb-1">Matière</label>
-                <select id="rev-subject" class="w-full rounded-xl border border-slate-300 px-3 py-2 mb-3 bg-white">${optionsMatiere}</select>
-                <label class="block text-xs font-bold text-slate-600 mb-1">Date</label>
-                <input id="rev-date" type="date" required class="w-full rounded-xl border border-slate-300 px-3 py-2 mb-3">
-                <div class="grid grid-cols-2 gap-2 mb-3">
-                    <div>
-                        <label class="block text-xs font-bold text-slate-600 mb-1">Heure</label>
-                        <input id="rev-heure" type="time" value="${PLANNING_DEFAUT.heure}" class="w-full rounded-xl border border-slate-300 px-3 py-2">
-                    </div>
-                    <div>
-                        <label class="block text-xs font-bold text-slate-600 mb-1">Durée (min)</label>
-                        <input id="rev-duree" type="number" min="15" step="15" value="${PLANNING_DEFAUT.dureeMinutes}" class="w-full rounded-xl border border-slate-300 px-3 py-2">
-                    </div>
+        return `
+            <button type="button" data-action="planner-select-day" data-date="${iso}" class="${minHeight} p-2 sm:p-2.5 rounded-xl border text-left flex flex-col justify-between transition-all ${cellStyle}">
+                <div class="flex items-center justify-between w-full">
+                    <span class="text-xs sm:text-sm font-extrabold ${isToday ? 'w-6 h-6 rounded-full bg-brand-600 text-white flex items-center justify-center' : 'text-navy-900'}">
+                        ${dateObj.getDate()}
+                    </span>
+                    ${total > 0 ? `
+                        <span class="px-1.5 py-0.5 rounded-md text-[10px] font-extrabold ${allComplete ? 'bg-emerald-500 text-white' : 'bg-indigo-100 text-brand-700'}">
+                            ${allComplete ? '✓' : total}
+                        </span>
+                    ` : ''}
                 </div>
-                <label class="block text-xs font-bold text-slate-600 mb-1">Sujet (optionnel)</label>
-                <input id="rev-sujet" type="text" class="w-full rounded-xl border border-slate-300 px-3 py-2 mb-4" placeholder="Ex : Chapitre 3 — Fonctions">
-                <button type="submit" class="w-full py-2.5 rounded-xl bg-brand-600 hover:bg-brand-700 text-white font-bold transition-colors">Ajouter la séance</button>
-            </form>
 
-            <form id="generate-form" class="bg-slate-50 border border-slate-200 rounded-2xl p-4">
-                <h3 class="font-extrabold mb-3">Générer un planning automatique</h3>
-                <label class="block text-xs font-bold text-slate-600 mb-1">Matière</label>
-                <select id="gen-subject" class="w-full rounded-xl border border-slate-300 px-3 py-2 mb-3 bg-white">${optionsMatiere}</select>
-                <div class="grid grid-cols-2 gap-2 mb-3">
-                    <div>
-                        <label class="block text-xs font-bold text-slate-600 mb-1">Séances</label>
-                        <input id="gen-nb" type="number" min="1" max="30" value="${PLANNING_DEFAUT.seancesParSemaine}" class="w-full rounded-xl border border-slate-300 px-3 py-2">
+                ${total > 0 ? `
+                    <div class="w-full space-y-1 mt-2">
+                        <div class="w-full h-1.5 bg-slate-200/80 rounded-full overflow-hidden">
+                            <div class="h-full ${allComplete ? 'bg-emerald-500' : 'bg-brand-500'}" style="width: ${pct}%"></div>
+                        </div>
+                        <span class="block text-[10px] font-bold ${allComplete ? 'text-emerald-700' : 'text-slate-500'} truncate">
+                            ${allComplete ? 'Termine !' : `${pct}% fait`}
+                        </span>
                     </div>
-                    <div>
-                        <label class="block text-xs font-bold text-slate-600 mb-1">Heure</label>
-                        <input id="gen-heure" type="time" value="${PLANNING_DEFAUT.heure}" class="w-full rounded-xl border border-slate-300 px-3 py-2">
-                    </div>
-                </div>
-                <label class="block text-xs font-bold text-slate-600 mb-1">À partir du</label>
-                <input id="gen-date" type="date" class="w-full rounded-xl border border-slate-300 px-3 py-2 mb-4">
-                <p class="text-xs text-slate-500 mb-4">Séances générées le lundi, mercredi, vendredi et samedi.</p>
-                <button type="submit" class="w-full py-2.5 rounded-xl bg-emerald-600 hover:bg-emerald-700 text-white font-bold transition-colors">Générer le planning</button>
-            </form>
-        </div>
+                ` : '<span class="text-[10px] text-slate-300">--</span>'}
+            </button>
+        `;
+    }).join('');
 
-        <div>
-            <h3 class="font-extrabold mb-2">Toutes les séances (${(etat.planning || []).length})</h3>
-            <div class="space-y-2">
-                ${(etat.planning || []).slice().sort((a, b) => a.date.localeCompare(b.date)).map(r => `
-                <div class="flex items-center justify-between bg-slate-50 border border-slate-200 rounded-xl px-3.5 py-2.5">
-                    <span class="text-sm"><strong>${escapeHtml(nomMatiere(r.subjectId))}</strong> · ${escapeHtml(r.date)} · ${escapeHtml(r.heure || '')} (${r.duree || PLANNING_DEFAUT.dureeMinutes} min)${r.sujet ? ' — ' + escapeHtml(r.sujet) : ''}</span>
-                    <button type="button" data-action="delete-revision" data-id="${r.id}" class="text-red-500 hover:text-red-700 font-extrabold px-2">×</button>
-                </div>`).join('') || '<p class="text-sm text-slate-400">Aucune séance pour le moment.</p>'}
+    // Compteur de regularite
+    const streak = analyse.planification.streak;
+    document.getElementById('planner-streak-count').textContent = streak;
+    const dotsEl = document.getElementById('planner-streak-dots');
+    dotsEl.innerHTML = Array.from({ length: 5 }, (_, idx) =>
+        `<span class="w-2.5 h-2.5 rounded-full ${idx < streak ? 'bg-amber-500' : 'bg-slate-200'}"></span>`
+    ).join('');
+
+    // Formulaire d'ajout rapide
+    const subSel = document.getElementById('planner-task-subject');
+    if (subSel) {
+        const prev = subSel.value;
+        subSel.innerHTML = etat.subjects.map(s =>
+            `<option value="${s.id}">${escapeHtml(s.name)} (Coeff. ${s.weight})</option>`
+        ).join('');
+        if (prev && etat.subjects.some(s => s.id === prev)) subSel.value = prev;
+    }
+    document.getElementById('planner-quick-date-label').textContent = formatFrenchDate(panneau.selectedDate);
+
+    // Liste des taches du jour selectionne
+    const dayTasks = etat.studyPlan[panneau.selectedDate] || [];
+    const dayDone = dayTasks.filter(t => t.done).length;
+    const dayPct = dayTasks.length > 0 ? Math.round((dayDone / dayTasks.length) * 100) : 0;
+
+    document.getElementById('planner-selected-day-title').textContent = `Programme du ${formatFrenchDate(panneau.selectedDate)}`;
+    const pillEl = document.getElementById('planner-day-progress-pill');
+    pillEl.textContent = `${dayPct} % termine`;
+    pillEl.className = dayPct === 100 && dayTasks.length > 0
+        ? 'px-3 py-1 rounded-full text-xs font-extrabold bg-emerald-100 text-emerald-800'
+        : 'px-3 py-1 rounded-full text-xs font-extrabold bg-slate-100 text-slate-700';
+    document.getElementById('planner-day-progress-bar').style.width = `${dayPct}%`;
+
+    const listEl = document.getElementById('planner-tasks-list');
+    if (dayTasks.length === 0) {
+        listEl.innerHTML = `
+            <div class="p-6 rounded-2xl border-2 border-dashed border-slate-200 text-center space-y-2">
+                <p class="text-sm font-bold text-slate-700">Aucune seance prevue pour cette journee</p>
+                <p class="text-xs text-slate-500">Utilise le formulaire a droite ou clique sur « Generer la semaine » pour repartir tes revisions selon tes matieres prioritaires.</p>
             </div>
-        </div>
-    </div>`;
-}
+        `;
+        return;
+    }
 
-export function moisPrecedent() {
-    moisCourant.mois--;
-    if (moisCourant.mois < 0) { moisCourant.mois = 11; moisCourant.annee--; }
-}
+    listEl.innerHTML = dayTasks.map(task => {
+        const sub = etat.subjects.find(s => s.id === task.subjectId) || etat.subjects[0];
+        const col = sub?.color || COLOR_PRESETS[0];
 
-export function moisSuivant() {
-    moisCourant.mois++;
-    if (moisCourant.mois > 11) { moisCourant.mois = 0; moisCourant.annee++; }
+        if (panneau.editingTaskId === task.id) {
+            return `
+                <div class="p-4 rounded-2xl border-2 border-brand-500 bg-brand-50/40 space-y-3">
+                    <div class="grid grid-cols-1 sm:grid-cols-12 gap-2.5">
+                        <div class="sm:col-span-4">
+                            <select id="edit-task-sub-${task.id}" class="w-full rounded-xl border border-slate-300 bg-white px-3 py-2 text-xs font-bold">
+                                ${etat.subjects.map(s => `<option value="${s.id}" ${s.id === task.subjectId ? 'selected' : ''}>${escapeHtml(s.name)}</option>`).join('')}
+                            </select>
+                        </div>
+                        <div class="sm:col-span-5">
+                            <input type="text" id="edit-task-title-${task.id}" value="${escapeHtml(task.title)}" class="w-full rounded-xl border border-slate-300 bg-white px-3 py-2 text-xs font-semibold">
+                        </div>
+                        <div class="sm:col-span-3">
+                            <select id="edit-task-dur-${task.id}" class="w-full rounded-xl border border-slate-300 bg-white px-3 py-2 text-xs font-bold">
+                                ${[30, 45, 60, 90].map(m => `<option value="${m}" ${Number(task.duration) === m ? 'selected' : ''}>${m} min</option>`).join('')}
+                            </select>
+                        </div>
+                    </div>
+                    <div class="flex justify-end gap-2">
+                        <button type="button" data-action="planner-cancel-edit" class="px-3 py-1.5 rounded-lg bg-white border border-slate-300 text-xs font-semibold text-slate-600">Annuler</button>
+                        <button type="button" data-action="planner-save-edit" data-id="${task.id}" class="px-3.5 py-1.5 rounded-lg bg-brand-600 text-white text-xs font-bold">Enregistrer</button>
+                    </div>
+                </div>
+            `;
+        }
+
+        return `
+            <div class="p-4 rounded-2xl border ${task.done ? 'border-emerald-200 bg-emerald-50/40' : 'border-slate-200 bg-white'} shadow-sm flex flex-col sm:flex-row sm:items-center justify-between gap-3 transition-all">
+                <div class="flex items-start gap-3.5">
+                    <button type="button" data-action="planner-toggle-task" data-id="${task.id}" class="mt-0.5 w-6 h-6 rounded-full border-2 flex items-center justify-center shrink-0 transition-colors ${task.done ? 'bg-emerald-500 border-emerald-500 text-white' : 'border-slate-300 hover:border-brand-500 bg-white'}">
+                        ${task.done ? '<i data-lucide="check" class="w-3.5 h-3.5"></i>' : ''}
+                    </button>
+                    <div class="space-y-1">
+                        <div class="flex flex-wrap items-center gap-2">
+                            <span class="px-2.5 py-0.5 rounded-lg text-xs font-extrabold" style="background-color: ${col.badgeBg}; color: ${col.badgeText}">
+                                ${escapeHtml(sub ? sub.name : 'Matiere')}
+                            </span>
+                            <h4 class="text-sm font-extrabold ${task.done ? 'line-through text-slate-400' : 'text-navy-900'}">${escapeHtml(task.title)}</h4>
+                        </div>
+                        ${task.detail ? `<p class="text-xs text-slate-600 leading-relaxed">${escapeHtml(task.detail)}</p>` : ''}
+                    </div>
+                </div>
+
+                <div class="flex items-center gap-1.5 self-end sm:self-center shrink-0">
+                    <span class="px-2.5 py-1 rounded-lg bg-slate-100 text-slate-700 text-xs font-extrabold">${task.duration}m</span>
+                    <button type="button" data-action="planner-shift-task" data-id="${task.id}" data-direction="-1" class="p-1.5 rounded-lg text-slate-400 hover:text-brand-600 hover:bg-slate-100" title="Avancer d'un jour">
+                        <i data-lucide="arrow-left" class="w-4 h-4"></i>
+                    </button>
+                    <button type="button" data-action="planner-shift-task" data-id="${task.id}" data-direction="1" class="p-1.5 rounded-lg text-slate-400 hover:text-brand-600 hover:bg-slate-100" title="Reporter au lendemain">
+                        <i data-lucide="arrow-right" class="w-4 h-4"></i>
+                    </button>
+                    <button type="button" data-action="planner-start-edit" data-id="${task.id}" class="p-1.5 rounded-lg text-slate-400 hover:text-navy-900 hover:bg-slate-100" title="Modifier">
+                        <i data-lucide="square-pen" class="w-4 h-4"></i>
+                    </button>
+                    <button type="button" data-action="planner-delete-task" data-id="${task.id}" class="p-1.5 rounded-lg text-slate-400 hover:text-rose-600 hover:bg-rose-50" title="Supprimer">
+                        <i data-lucide="trash-2" class="w-4 h-4"></i>
+                    </button>
+                </div>
+            </div>
+        `;
+    }).join('');
 }

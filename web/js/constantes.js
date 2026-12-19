@@ -1,40 +1,14 @@
-/* Constantes partagées de l'interface : couleurs des matières,
-   étiquettes des types d'évaluation et réglages du planning. */
-
 export const COLOR_PRESETS = [
-    { hex: '#0ea5e9', name: 'Bleu' },
-    { hex: '#6366f1', name: 'Indigo' },
-    { hex: '#a855f7', name: 'Violet' },
-    { hex: '#ec4899', name: 'Rose' },
-    { hex: '#f43f5e', name: 'Rouge' },
-    { hex: '#f97316', name: 'Orange' },
-    { hex: '#eab308', name: 'Jaune' },
-    { hex: '#22c55e', name: 'Vert' },
-    { hex: '#14b8a6', name: 'Sarcelle' },
-    { hex: '#64748b', name: 'Ardoise' },
+    { hex: '#2563eb', badgeBg: '#dbeafe', badgeText: '#1e3a8a', border: '#93c5fd' },
+    { hex: '#059669', badgeBg: '#d1fae5', badgeText: '#064e3b', border: '#6ee7b7' },
+    { hex: '#e11d48', badgeBg: '#ffe4e6', badgeText: '#881337', border: '#fda4af' },
+    { hex: '#7c3aed', badgeBg: '#ede9fe', badgeText: '#4c1d95', border: '#c4b5fd' },
+    { hex: '#d97706', badgeBg: '#fef3c7', badgeText: '#78350f', border: '#fcd34d' },
+    { hex: '#0891b2', badgeBg: '#cffafe', badgeText: '#164e63', border: '#67e8f9' },
+    { hex: '#4f46e5', badgeBg: '#e0e7ff', badgeText: '#312e81', border: '#a5b4fc' },
+    { hex: '#16a34a', badgeBg: '#dcfce7', badgeText: '#14532d', border: '#86efac' },
+    { hex: '#ea580c', badgeBg: '#ffedd5', badgeText: '#7c2d12', border: '#fdba74' },
+    { hex: '#db2777', badgeBg: '#fce7f3', badgeText: '#831843', border: '#f9a8d4' },
+    { hex: '#0d9488', badgeBg: '#ccfbf1', badgeText: '#134e4a', border: '#5eead4' },
+    { hex: '#9333ea', badgeBg: '#f3e8ff', badgeText: '#581c87', border: '#d8b4fe' }
 ];
-
-/* Libellés affichés pour chaque type d'évaluation. */
-export const EVAL_LABELS = {
-    interrogation: 'Interrogation',
-    devoir1: 'Devoir 1',
-    devoir2: 'Devoir 2',
-    devoir3: 'Devoir 3',
-    devoir4: 'Devoir 4',
-    examen: 'Examen final',
-    examen1: 'Examen 1',
-    examen2: 'Examen 2',
-    composition: 'Composition',
-    oral: 'Oral',
-    pratique: 'Travaux pratiques',
-};
-
-/* Réglages par défaut du générateur de planning de révisions. */
-export const PLANNING_DEFAUT = {
-    seancesParSemaine: 4,
-    dureeMinutes: 60,
-    heure: '18:00',
-    jours: [0, 2, 4, 5], // lundi, mercredi, vendredi, samedi
-};
-
-export const COULEUR_DEFAUT = COLOR_PRESETS[0].hex;
