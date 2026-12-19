@@ -1,0 +1,11 @@
+services:
+  - type: web
+    name: schoolmap-cosmohacks
+    env: python
+    buildCommand: ""
+    startCommand: "python serveur.py"
+    envVars:
+      - key: PORT
+        syncValue: "10000"
+      - key: HOTE
+        syncValue: "0.0.0.0"
