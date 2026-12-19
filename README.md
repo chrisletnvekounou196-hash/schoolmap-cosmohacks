@@ -82,15 +82,11 @@ tests/
 
 Session data is stored in `donnees/sessions/` (ignored by Git).
 
-## Deployment
-
-The project can be deployed on [Render](https://render.com): see `render.yaml` (empty build, start command `python serveur.py`, `PORT`/`HOTE` provided by the platform). Without a C compiler on the platform, the Python fallback produces the same results.
-
 ## Deployment and Access
 
-* **Public repository**: source code, tests, and documentation are available in this public GitHub repository for Cosmo Hacks evaluation.
-* **Local execution (primary path)**: runs locally with Python 3.10+ and no required external dependencies (`python serveur.py`).
-* **Render link (optional)**: a Render deployment (`render.yaml`) can be included as a bonus, but is not required to test or judge the project; the 2–3 minute demo video remains the primary reference.
+- **Public repository**: source code, tests, and documentation are available in this public GitHub repository for Cosmo Hacks evaluation.
+- **Local execution (primary path)**: runs locally with Python 3.10+ and no required external dependencies (`python serveur.py`).
+- **Online demo (optional)**: deployed on [Render](https://schoolmap-wnty.onrender.com) via `render.yaml` (empty build, start `python serveur.py`, `PORT`/`HOTE` provided by the platform). Without a C compiler on Render, the Python fallback produces the same results; the first load may take a few seconds if the instance is asleep, and the 2–3 minute demo video remains the primary reference.
 
 ## Credits
 
@@ -187,15 +183,11 @@ tests/
 
 Les données de chaque session sont conservées dans `donnees/sessions/` (ignoré par Git).
 
-## Déploiement
-
-Le projet se déploie sur [Render](https://render.com) : voir `render.yaml` (build vide, start `python serveur.py`, `PORT`/`HOTE` fournis par la plateforme). Sans compilateur C sur la plateforme, le repli Python assure les mêmes résultats.
-
-## Déploiement et accès 
+## Déploiement et accès
 
 - **Dépôt public :** le code source, les tests et la documentation sont disponibles dans ce dépôt GitHub public pour l'évaluation Cosmo Hacks.
 - **Exécution locale (voie principale) :** le projet fonctionne en local avec Python 3.10+ sans dépendance externe obligatoire (`python serveur.py`).
-- **Lien Render (optionnel) :** un déploiement Render (`render.yaml`) peut être ajouté en complément, mais il n'est pas requis pour tester ou juger le projet ; la vidéo démo de 2–3 minutes reste la référence principale.
+- **Démo en ligne (optionnel) :** déployé sur [Render](https://schoolmap-wnty.onrender.com) via `render.yaml` (build vide, démarrage `python serveur.py`, `PORT`/`HOTE` fournis par la plateforme). Sans compilateur C sur Render, le repli Python assure les mêmes résultats ; le premier chargement peut prendre quelques secondes si l'instance est en veille, et la vidéo démo de 2–3 minutes reste la référence principale.
 
 ## Crédits
 
